@@ -4194,9 +4194,6 @@ function computeDesktopOverlayShouldHide(): boolean {
     Boolean(pluginsBridge?.isPluginsModalOpen()) ||
     Boolean(pluginsBridge?.isPluginFpOverlayActive()) ||
     Boolean(findDesktopExtensionTab(desktopTab)?.hidesNativeWebview) ||
-    // 账号右键菜单打开期间：临时隐藏/冻结账号子 WebView 并把主 WebView 提到最前，
-    // 否则子 WebView 永远盖在主 WebView 之上，菜单会被网页遮住。
-    Boolean(accountContextMenu) ||
     !isDesktopSplitLeftVisible()
   );
 }
@@ -4971,16 +4968,26 @@ type AccountContextMenuState = { providerId: ProviderId; uuid: string; x: number
 let accountContextMenu: AccountContextMenuState | null = null;
 
 function openAccountContextMenu(providerId: ProviderId, uuid: string, x: number, y: number, anchor?: HTMLElement | null): void {
-  // 聊天区是独立的子 WebView，永远盖在主 WebView 之上；菜单必须收拢在账号列表列（.wx-middle-col）内，
-  // 否则菜单伸进聊天区就会被网页遮住。
+  // 聊天区是独立的子 WebView（覆盖 .wx-stage 区域），永远盖在主 WebView 之上；
+  // 菜单必须收拢在 .wx-stage 左边界以内，否则伸进聊天区就会被网页遮住。
+  // 注意：不能用 set_modal_active 隐藏子 WebView（那会让聊天区空白），只靠位置收拢。
   let clampRight = window.innerWidth;
-  const col = anchor?.closest<HTMLElement>(".wx-middle-col");
-  if (col) {
-    const r = col.getBoundingClientRect();
-    if (r.width > 0) clampRight = Math.min(clampRight, r.right);
+  const stage =
+    document.querySelector<HTMLElement>(".wx-workspace-body > .wx-stage") ??
+    document.querySelector<HTMLElement>(".glass-split-stage > .wx-stage") ??
+    anchor?.closest<HTMLElement>(".wx-workspace-body, .glass-split-stage")?.querySelector<HTMLElement>(".wx-stage") ??
+    document.querySelector<HTMLElement>(".wx-stage");
+  const sr = stage?.getBoundingClientRect();
+  if (sr && sr.width > 40 && sr.left > 40) {
+    clampRight = Math.min(clampRight, sr.left);
+  } else {
+    const col = anchor?.closest<HTMLElement>(".wx-middle-col");
+    if (col) {
+      const r = col.getBoundingClientRect();
+      if (r.width > 0) clampRight = Math.min(clampRight, r.right);
+    }
   }
   accountContextMenu = { providerId, uuid, x, y, clampRight };
-  syncDesktopOverlayActive();
   rerenderPreservingScroll();
 }
 
@@ -4988,7 +4995,6 @@ function closeAccountContextMenu(): void {
   if (!accountContextMenu) return;
   accountContextMenu = null;
   document.getElementById("acc-ctx-menu-host")?.remove();
-  syncDesktopOverlayActive();
 }
 
 // 账号右键菜单：原先详情面板里的“快捷操作”全部收进这里，置顶/删除等图标也改为“⋯”打开同一菜单。
