@@ -4969,6 +4969,9 @@ function renderSidebarQuotaStrip(acc: AccountRecord, summary: SidebarQuotaSummar
 
 type AccountContextMenuState = { providerId: ProviderId; uuid: string; x: number; y: number; clampRight: number };
 let accountContextMenu: AccountContextMenuState | null = null;
+// 重新渲染时 restoreScrollPosition() 会重设列表 scrollTop，异步触发 scroll 事件；
+// 这个窗口内忽略 scroll，避免菜单刚打开（或后台状态刷新重渲染）就被自己关掉。
+let suppressAccountMenuScrollCloseUntil = 0;
 
 function openAccountContextMenu(providerId: ProviderId, uuid: string, x: number, y: number, anchor?: HTMLElement | null): void {
   // 聊天区是独立的子 WebView（覆盖 .wx-stage 区域），永远盖在主 WebView 之上；
@@ -5117,6 +5120,7 @@ function syncAccountContextMenu(): void {
     if (!host.matches(":popover-open")) host.showPopover();
   } catch {}
   positionAccountContextMenu(host);
+  suppressAccountMenuScrollCloseUntil = Date.now() + 400;
 }
 
 // 菜单按真实宽高做视口内收拢：右边放不下就左移，下面放不下就向上展开，保证菜单完整可见。
@@ -38991,7 +38995,8 @@ async function bootstrap(): Promise<void> {
       if (ev.key === "Escape" && accountContextMenu) closeAccountContextMenu();
     }, true);
     document.addEventListener("scroll", () => {
-      if (accountContextMenu) closeAccountContextMenu();
+      // 只处理用户自己滚动触发的 scroll；渲染恢复滚动位置引起的 scroll 在抑制窗口内，不关闭菜单
+      if (accountContextMenu && Date.now() > suppressAccountMenuScrollCloseUntil) closeAccountContextMenu();
     }, true);
     window.addEventListener("blur", () => closeAccountContextMenu());
     window.addEventListener("resize", () => closeAccountContextMenu());
