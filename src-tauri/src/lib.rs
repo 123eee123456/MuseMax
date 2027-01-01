@@ -79,7 +79,7 @@ async fn get_manager_state(mgr: State<'_, Arc<SessionManager>>) -> Result<Manage
 fn mark_manager_ui_painted(app: AppHandle) {
   #[cfg(desktop)]
   MANAGER_UI_MOUNTED.store(true, Ordering::SeqCst);
-  if let Ok(dir) = app.path().app_data_dir() {
+  if let Ok(dir) = app_data_dir_resolved(&app) {
     hot_update::mark_hot_bundle_boot_ok(&dir);
   }
 }
@@ -608,10 +608,7 @@ async fn open_account_profile_dir(
   }
   let _ = provider_id;
   let uuid = crate::storage::normalize_uuid(&uuid).ok_or_else(|| "无效的账号 UUID".to_string())?;
-  let base = app
-    .path()
-    .app_data_dir()
-    .map_err(|e| format!("无法定位应用数据目录: {e}"))?;
+  let base = app_data_dir_resolved(&app)?;
   let dir = base.join("profiles").join(&uuid);
   std::fs::create_dir_all(&dir).map_err(|e| format!("创建账号存储目录失败: {e}"))?;
   #[cfg(windows)]
@@ -3504,9 +3501,7 @@ async fn stage_dropped_attachment_chunk(
     .filter(|s| !s.is_empty() && *s != "." && *s != "..")
     .unwrap_or("video.bin")
     .to_string();
-  let dir = app
-    .path()
-    .app_data_dir()
+  let dir = app_data_dir_resolved(&app)
     .map_err(|e| format!("获取应用数据目录失败: {e}"))?
     .join("dropped_attachments");
   std::fs::create_dir_all(&dir).map_err(|e| format!("创建附件暂存目录失败: {e}"))?;
@@ -4146,6 +4141,119 @@ fn resolve_default_app_data_dir() -> Option<std::path::PathBuf> {
   }
 }
 
+/// 自定义数据目录（可选）：
+/// 1) 环境变量 MUSEMAX_DATA_DIR；2) exe 旁边的 data-dir.txt（首行为目录路径）。
+/// 首次使用自定义目录时，若原默认目录已有数据会自动整目录迁移过去（迁移成功后删除原目录以释放空间）。
+#[cfg(desktop)]
+fn resolve_custom_app_data_dir() -> Option<std::path::PathBuf> {
+  fn clean(p: std::path::PathBuf) -> Option<std::path::PathBuf> {
+    let s = p.to_string_lossy().trim().to_string();
+    if s.is_empty() {
+      None
+    } else {
+      Some(std::path::PathBuf::from(&s))
+    }
+  }
+  if let Some(v) = std::env::var_os("MUSEMAX_DATA_DIR") {
+    if let Some(p) = clean(std::path::PathBuf::from(v)) {
+      return Some(p);
+    }
+  }
+  let exe = std::env::current_exe().ok()?;
+  let marker = exe.parent()?.join("data-dir.txt");
+  let raw = std::fs::read_to_string(&marker).ok()?;
+  let line = raw.lines().next()?.trim().to_string();
+  if line.is_empty() {
+    return None;
+  }
+  clean(std::path::PathBuf::from(line))
+}
+
+#[cfg(desktop)]
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> Result<u64, String> {
+  use std::fs;
+  fs::create_dir_all(dst).map_err(|e| format!("创建目录 {} 失败: {e}", dst.display()))?;
+  let mut total = 0u64;
+  for entry in fs::read_dir(src).map_err(|e| format!("读取目录 {} 失败: {e}", src.display()))? {
+    let entry = entry.map_err(|e| format!("读取目录项失败: {e}"))?;
+    let ty = entry.file_type().map_err(|e| format!("读取文件类型失败: {e}"))?;
+    let dest = dst.join(entry.file_name());
+    if ty.is_dir() {
+      total += copy_dir_recursive(&entry.path(), &dest)?;
+    } else if ty.is_file() {
+      let len = entry
+        .metadata()
+        .map_err(|e| format!("读取文件信息失败: {e}"))?
+        .len();
+      fs::copy(entry.path(), &dest)
+        .map_err(|e| format!("复制 {} 失败: {e}", entry.path().display()))?;
+      total += len;
+    }
+  }
+  Ok(total)
+}
+
+#[cfg(desktop)]
+fn has_app_data_store(dir: &std::path::Path) -> bool {
+  dir.join("accounts.json").exists() || dir.join("accounts.db").exists()
+}
+
+/// 解析实际使用的数据目录：有自定义配置则迁移/使用之，否则返回 None（调用方回退到默认目录）。
+#[cfg(desktop)]
+fn resolve_app_data_dir_override() -> Option<std::path::PathBuf> {
+  let custom = resolve_custom_app_data_dir()?;
+  let default_dir = resolve_default_app_data_dir()?;
+  if custom == default_dir {
+    return Some(custom);
+  }
+  if has_app_data_store(&custom) || !has_app_data_store(&default_dir) {
+    let _ = std::fs::create_dir_all(&custom);
+    return Some(custom);
+  }
+  match copy_dir_recursive(&default_dir, &custom) {
+    Ok(bytes) if has_app_data_store(&custom) => {
+      crate::observability::log_event(
+        "INFO",
+        "app",
+        &format!(
+          "数据目录已迁移至 {}（复制 {} 字节），原目录 {} 将被删除",
+          custom.display(),
+          bytes,
+          default_dir.display()
+        ),
+      );
+      if let Err(e) = std::fs::remove_dir_all(&default_dir) {
+        crate::observability::log_event(
+          "WARN",
+          "app",
+          &format!("删除旧数据目录 {} 失败（可手动删除）：{e}", default_dir.display()),
+        );
+      }
+      Some(custom)
+    }
+    Ok(_) => {
+      crate::observability::log_event("ERROR", "app", "数据目录迁移后未找到账号数据，继续使用原目录");
+      None
+    }
+    Err(e) => {
+      crate::observability::log_event("ERROR", "app", &format!("数据目录迁移失败，继续使用原目录：{e}"));
+      None
+    }
+  }
+}
+
+/// 统一的数据目录入口：桌面端支持自定义目录迁移，其余回退到 Tauri 默认目录。
+fn app_data_dir_resolved(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+  #[cfg(desktop)]
+  if let Some(dir) = resolve_app_data_dir_override() {
+    return Ok(dir);
+  }
+  app
+    .path()
+    .app_data_dir()
+    .map_err(|e| format!("无法定位应用数据目录: {e}"))
+}
+
 #[cfg(desktop)]
 fn extract_cue_callback_arg<I, S>(args: I) -> Option<String>
 where
@@ -4176,7 +4284,7 @@ fn try_forward_cue_callback_from_cli() -> bool {
   let Some(raw_url) = extract_cue_callback_arg(std::env::args().skip(1)) else {
     return false;
   };
-  let Some(app_data_dir) = resolve_default_app_data_dir() else {
+  let Some(app_data_dir) = resolve_app_data_dir_override().or_else(resolve_default_app_data_dir) else {
     return true;
   };
   let Ok(port_raw) = std::fs::read_to_string(app_data_dir.join("cue-callback-port")) else {
@@ -4234,7 +4342,7 @@ pub fn run() {
         .body(Vec::new())
         .expect("static 403 response");
     }
-    let dir = match ctx.app_handle().path().app_data_dir() {
+    let dir = match app_data_dir_resolved(ctx.app_handle()) {
       Ok(d) => d,
       Err(_) => {
         return tauri::http::Response::builder()
@@ -4307,7 +4415,7 @@ pub fn run() {
 
   builder
     .setup(|app| {
-      let app_data_dir = app.path().app_data_dir()?;
+      let app_data_dir = app_data_dir_resolved(app.handle())?;
       let cleanup_dir = app_data_dir.clone();
       #[cfg(desktop)]
       let win_state_path = desktop_window_state_path(&app_data_dir);
@@ -4441,7 +4549,7 @@ pub fn run() {
         let win_wv_base_dir = app
           .path()
           .app_local_data_dir()
-          .or_else(|_| app.path().app_data_dir())?;
+          .or_else(|_| app_data_dir_resolved(app.handle()).map_err(|e| tauri::Error::Anyhow(std::io::Error::new(std::io::ErrorKind::Other, e).into())))?;
         #[cfg(windows)]
         let win_use_sw = platform::windows_manager_should_use_sw_render(&win_wv_base_dir);
         #[cfg(windows)]
@@ -4763,7 +4871,7 @@ pub fn run() {
         });
       }
       if site_adapters::has_server_configured() {
-        let adapters_dir = app.path().app_data_dir()?;
+        let adapters_dir = app_data_dir_resolved(app.handle())?;
         tauri::async_runtime::spawn(async move {
           site_adapters::sync_remote_adapters(adapters_dir).await;
         });
