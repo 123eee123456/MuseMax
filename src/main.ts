@@ -4922,10 +4922,9 @@ function renderSidebarQuotaStrip(acc: AccountRecord, summary: SidebarQuotaSummar
   // Muse 账号卡片：第一行「周额度 · 刷新日期 / 视频状态 / 剩余词元」，额度条放最下面。
   if (acc.providerId === "muse") {
     // 周额度：读取账号真实额度（已用百分比 wideText）+ 刷新日期
-    // 用紧凑百分比（如 0%）避免把刷新日期挤掉；有额外额度时保留 +额外 提示
+    // 用紧凑百分比（如 0%）避免把刷新日期挤掉；额外额度信息在悬浮卡片里展示
     const pctText = summary.narrowText || summary.wideText;
-    const extraHint = summary.wideText.includes("+额外") ? ` ${t("+额外")}` : "";
-    const weekParts = [t("周额度"), `${pctText}${extraHint}`].filter(Boolean).join(" ");
+    const weekParts = [t("周额度"), pctText].filter(Boolean).join(" ");
     const weekLabel = summary.resetText ? `${weekParts} · ${summary.resetText}` : weekParts;
     // 额度条按「剩余额度」显示：0% 已用时满格绿色，随已用百分比同步缩短
     const usedPct =
