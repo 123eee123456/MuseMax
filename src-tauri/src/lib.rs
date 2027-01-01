@@ -595,6 +595,29 @@ async fn batch_set_lightweight_chat(
   mgr.batch_set_lightweight_chat(&app, enabled).await
 }
 
+/// 打开某个账号的独立 WebView2 Profile 目录（profiles/<uuid>，内含 Cookie / localStorage / IndexedDB 等）。
+#[tauri::command]
+async fn open_account_profile_dir(
+  app: AppHandle,
+  webview: tauri::Webview,
+  provider_id: String,
+  uuid: String,
+) -> Result<String, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以打开账号存储目录".to_string());
+  }
+  let _ = provider_id;
+  let uuid = crate::storage::normalize_uuid(&uuid).ok_or_else(|| "无效的账号 UUID".to_string())?;
+  let base = app
+    .path()
+    .app_data_dir()
+    .map_err(|e| format!("无法定位应用数据目录: {e}"))?;
+  let dir = base.join("profiles").join(&uuid);
+  std::fs::create_dir_all(&dir).map_err(|e| format!("创建账号存储目录失败: {e}"))?;
+  open::that(&dir).map_err(|e| format!("打开账号存储目录失败: {e}"))?;
+  Ok(dir.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 async fn send_direct_message(
   app: AppHandle,
@@ -4803,6 +4826,7 @@ pub fn run() {
       set_account_lightweight_chat,
       prewarm_account,
       batch_set_lightweight_chat,
+      open_account_profile_dir,
       send_direct_message,
       resolve_direct_approval,
       clear_direct_chat,

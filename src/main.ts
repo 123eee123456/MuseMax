@@ -9765,6 +9765,7 @@ function renderDesktopDetailDrawer(
           </div>
           ${accountEmail ? `<div class="wx-drawer-kv"><span>${tHtml("Meta 账户名")}</span><strong title="${escapeHtml(accountEmail)}">${escapeHtml(accountEmail)}</strong></div>` : ""}
           <div class="wx-drawer-kv"><span>${tHtml("运行模式")}</span><strong>${acc.providerId === "cue" || acc.providerId === "dot" || acc.providerId === "gemini" ? t("⚡ 纯原生协议") : lightweight && prov?.isPlugin && (prov.pluginMode === "protocol" || prov.pluginMode === "local_bridge") ? t("⚡ 插件原生协议") : lightweight ? t("⚡ 轻量原生协议") : t("网页隔离模式")}</strong></div>
+          <div class="wx-drawer-kv"><span>${tHtml("存储隔离")}</span><strong>${lightweight ? t("协议会话") : t("独立 Profile")}</strong>${lightweight ? "" : `<button class="mini-link-btn" data-open-profile-uuid="${escapeHtml(acc.uuid)}" data-provider-id="${escapeHtml(acc.providerId)}" type="button">${tHtml("打开目录")}</button>`}</div>
           <div class="wx-drawer-kv"><span>${tHtml("账号状态")}</span><strong class="${presence.state === "offline" || presence.state === "limited" ? "text-warn" : ""}" title="${escapeHtml(`${presence.label}${presence.resetText ? ` (${presence.resetText})` : ""}`)}">${escapeHtml(presence.label)}${presence.resetText ? ` (${escapeHtml(presence.resetText)})` : ""}</strong></div>
           ${(() => {
             const vInfo = computeMuseVideoQuotaInfo(acc);
@@ -25087,6 +25088,18 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (!uuid) return;
       const targetPid = resolveElementProviderId(row, provider.id);
       openAccountContextMenu(targetPid, uuid, ev.clientX, ev.clientY, row);
+    });
+  });
+
+  // 详情面板「存储隔离」→ 打开该账号独立的 WebView2 Profile 目录（Cookie / localStorage / IndexedDB 等）
+  document.querySelectorAll<HTMLElement>("[data-open-profile-uuid]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      const uuid = btn.dataset.openProfileUuid;
+      if (!uuid) return;
+      const targetPid = resolveElementProviderId(btn, provider.id);
+      void invoke<string>("open_account_profile_dir", { providerId: targetPid, uuid }).catch(() => {});
     });
   });
 

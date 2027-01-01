@@ -2395,4 +2395,8 @@ export const english: Record<string, string> = {
   "视频{0}": "Video: {0}",
   "剩余词元 {0}": "Tokens left {0}",
   "剩余词元：来自额度文案，未返回时显示 --": "Tokens left, parsed from the quota text; shows -- when unavailable",
+  "存储隔离": "Storage isolation",
+  "独立 Profile": "Isolated profile",
+  "协议会话": "Protocol session",
+  "打开目录": "Open folder",
 } as const;
