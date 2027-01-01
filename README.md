@@ -1,161 +1,68 @@
-# 叠号（Multi-Agent Account Manager）
+# MuseMax v0.11.3 更新说明（二创版）
 
-**简体中文** | [English](README.en.md)
+基于 [ldjx7/multi-agent-account-manager](https://github.com/ldjx7/multi-agent-account-manager) v0.10.1 二创。
+v0.11.3 在 0.11.2（更名 MuseMax + 新图标 + 右键菜单）基础上，按参考图重做账号卡片额度区，修复右键菜单层级，并把仓库迁移到新地址。
 
-[![Website](https://img.shields.io/badge/Website-diehao.ldjx7.qzz.io-1556e8?style=flat-square)](https://diehao.ldjx7.qzz.io)
-[![Guide](https://img.shields.io/badge/Guide-图文教程-0ea5e9?style=flat-square)](https://diehao.ldjx7.qzz.io/guide)
-[![Release](https://img.shields.io/github/v/release/ldjx7/multi-agent-account-manager?style=flat-square&label=Release)](https://github.com/ldjx7/multi-agent-account-manager/releases)
-[![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-2ea44f?style=flat-square)](#下载与安装)
-[![X](https://img.shields.io/badge/X-@ldjx__7-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/ldjx_7)
-[![License](https://img.shields.io/badge/License-Apache--2.0-blue?style=flat-square)](LICENSE)
-[![LINUX DO](https://img.shields.io/badge/Community-LINUX%20DO-0064e0?style=flat-square)](https://linux.do/)
+## 一、账号卡片额度区（按参考图）
 
-> **官网**：[diehao.ldjx7.qzz.io](https://diehao.ldjx7.qzz.io) ｜ **小白图文教程**：[diehao.ldjx7.qzz.io/guide](https://diehao.ldjx7.qzz.io/guide) ｜ **Telegram**：[加入群聊](https://t.me/+MvesIGdQFGxiODk9) ｜ **QQ 3群**：**`1138663613`**
-
-[快速开始](#3-分钟快速开始) · [核心功能](#核心功能) · [界面预览](#界面预览) · [下载与安装](#下载与安装) · [本地开发](#本地开发)
-
-<!-- SPONSORS:START -->
-## 赞助商
-
-> 以下服务由第三方赞助提供，与叠号无从属或担保关系，请自行甄别。
-
-<table>
-  <tr>
-    <td align="center" width="410">
-      <a href="https://api.diehao.top/r/sp/aiwy?src=readme" target="_blank" rel="noopener noreferrer"><img src="https://api.diehao.top/sponsors/aiwy-readme.jpg?v=20261230" alt="AIWY.cc" width="360" /></a><br />
-      <a href="https://api.diehao.top/r/sp/aiwy?src=readme" target="_blank" rel="noopener noreferrer"><strong>AIWY.cc</strong></a> <code>一站开通</code> · <a href="https://api.diehao.top/r/sp/aiwy?src=readme" target="_blank" rel="noopener noreferrer">立即开通 ↗</a><br /><sub>AI 无忧，全球热门 AI 会员一站开通，支持 ChatGPT、Claude、Gemini、Grok、Muse 等订阅。自有账号直充无需换号，成品账号多种套餐可选，全程质保并支持企业开票，支持支付宝、微信、USDT。邀请好友长期享受消费返利：邀请人享 3%，被邀请人享 2%。</sub>
-    </td>
-    <td align="center" width="410">
-      <a href="https://api.diehao.top/r/sp/yund_pro?src=readme" target="_blank" rel="noopener noreferrer"><img src="https://api.diehao.top/sponsors/yund-poster-wide.jpg?v=20261222" alt="YunD.Pro 云巅" width="360" /></a><br />
-      <a href="https://api.diehao.top/r/sp/yund_pro?src=readme" target="_blank" rel="noopener noreferrer"><strong>YunD.Pro 云巅</strong></a> <code>批发低至1元</code> · <a href="https://api.diehao.top/r/sp/yund_pro?src=readme" target="_blank" rel="noopener noreferrer">立即选购 ↗</a><br /><sub>叠号专属 Muse CK 号一键导入，AI 订阅代充 · 成品号 · 邮箱</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="410">
-      <a href="https://api.diehao.top/r/sp/pepeip?src=readme" target="_blank" rel="noopener noreferrer"><img src="https://api.diehao.top/sponsors/pepeip-poster-wide.jpg?v=20261222e" alt="PepeIP" width="360" /></a><br />
-      <a href="https://api.diehao.top/r/sp/pepeip?src=readme" target="_blank" rel="noopener noreferrer"><strong>PepeIP</strong></a> <code>赞助商</code> · <a href="https://api.diehao.top/r/sp/pepeip?src=readme" target="_blank" rel="noopener noreferrer">访问官网 ↗</a><br /><sub>海外原生静态住宅 IP 与跨境业务服务器资源，适用于跨境电商与海外业务环境</sub>
-    </td>
-    <td align="center" width="410">
-      <a href="https://api.diehao.top/r/sp/proxylane?src=readme" target="_blank" rel="noopener noreferrer"><img src="https://api.diehao.top/sponsors/proxylane-readme-zh.png?v=20261224" alt="ProxyLane" width="360" /></a><br />
-      <a href="https://api.diehao.top/r/sp/proxylane?src=readme" target="_blank" rel="noopener noreferrer"><strong>ProxyLane</strong></a> <code>7 折优惠</code> · <a href="https://api.diehao.top/r/sp/proxylane?src=readme" target="_blank" rel="noopener noreferrer">7 折获取 ↗</a><br /><sub>一账号一个静态家庭 IP，覆盖 20+ 国家，独享、租期内固定不变、不限流量，支持 HTTP / SOCKS5；另有覆盖 195 国的住宅代理池，支持 {session} 粘性会话，最长 72 小时，98.7% 的 IP 经 Scamalytics 评为低风险。优惠码 DIEHAO30 享 7 折，每个账号可用一次。</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="410">
-      <a href="https://api.diehao.top/r/sp/tankproxy?src=readme" target="_blank" rel="noopener noreferrer"><img src="https://api.diehao.top/sponsors/tankproxy-readme-zh.jpg?v=20261228" alt="TankProxy" width="360" /></a><br />
-      <a href="https://api.diehao.top/r/sp/tankproxy?src=readme" target="_blank" rel="noopener noreferrer"><strong>TankProxy</strong></a> <code>免费测试</code> · <a href="https://api.diehao.top/r/sp/tankproxy?src=readme" target="_blank" rel="noopener noreferrer">点击免费测试 ↗</a><br /><sub>原生家宽住宅静态 IP，双 ISP 纯净住宅线路，支持 HTTP / SOCKS5 / SS / WG 全协议，提供大客户定制与免费测试。</sub>
-    </td>
-    <td align="center" width="410">
-      <a href="https://api.diehao.top/r/sp/ylcove?src=readme" target="_blank" rel="noopener noreferrer"><img src="https://api.diehao.top/sponsors/ylcove-readme-zh.jpg?v=20261229" alt="Ylcove 依鹿云" width="360" /></a><br />
-      <a href="https://api.diehao.top/r/sp/ylcove?src=readme" target="_blank" rel="noopener noreferrer"><strong>Ylcove 依鹿云</strong></a> <code>9折 ¥18/月起</code> · <a href="https://api.diehao.top/r/sp/ylcove?src=readme" target="_blank" rel="noopener noreferrer">立即选购 ↗</a><br /><sub>让想法生根。云服务器与海外业务部署资源，适用于 Agent 运行、网站搭建、同步服务与自动化项目；¥20/月起，叠号专属 9 折，折后 ¥18/月起，优惠码 96YQ4594。</sub>
-    </td>
-  </tr>
-</table>
-<!-- SPONSORS:END -->
-
-## 加入交流群
-
-<table>
-  <tr>
-    <td align="center"><img src="public/community-qr-2.jpg" alt="叠号 QQ 交流 3群二维码" width="170" /><br/><sub><b>QQ 交流 3群</b><br/><code>1138663613</code></sub></td>
-    <td align="center"><img src="public/community-wechat-qr-2.jpg" alt="叠号微信交流 4群二维码" width="170" /><br/><sub><b>微信交流 4群</b><br/>扫码入群</sub></td>
-    <td align="center"><img src="public/community-qr.jpg" alt="作者 QQ 二维码" width="170" /><br/><sub><b>作者 QQ</b><br/><code>550964438</code></sub></td>
-    <td align="center"><img src="public/community-wechat-qr.jpg" alt="作者个人微信二维码" width="170" /><br/><sub><b>作者个人微信</b><br/>扫码添加</sub></td>
-  </tr>
-</table>
-
-> 问题反馈 · 许愿新平台 · 交流玩法｜[Telegram](https://t.me/+MvesIGdQFGxiODk9) · [X (`@ldjx_7`)](https://x.com/ldjx_7)
-
-## Token 赞助
-
-如果「叠号」帮你省下了时间，欢迎赞助一点 AI Token 续命 ☕（开源免费、纯属自愿，感谢支持！）
-
-<p>
-  <img src="public/sponsor-wechat.jpg" alt="微信支付二维码" width="170" />
-  <img src="public/sponsor-alipay.jpg" alt="支付宝二维码" width="170" />
-  <img src="public/sponsor-binance.png" alt="币安支付二维码" width="170" />
-</p>
-
----
-
-**叠号**是一款基于 Tauri 2 构建的跨平台 AI 多账号工作台（macOS / Windows / Android / iOS）。把多个平台的 AI 账号装进同一个应用，各自独立登录、互不串号，还能拉群协作、独立分 IP、同步到手机。
-
-## 3 分钟快速开始
-
-1. **装好打开**：从 [Releases](https://github.com/ldjx7/multi-agent-account-manager/releases) 下载对应安装包。macOS 若提示“已损坏”，拖进「应用程序」后执行 `xattr -rd com.apple.quarantine /Applications/叠号.app`；Windows 弹窗点「更多信息 → 仍要运行」。
-2. **添加第一个号**：左侧选平台 → 点右上角 **「+ 新增」** 登录。若 Google 登录被拦，在 Chrome 登录好后导出 Cookie 粘贴导入即可。
-3. **按需再开进阶**：号多怕串 IP → 用内置 **代理池**；想在手机上用 → **扫码同步**；想让几个 AI 一起干活 → **拉群**。
-
-> 完整图文步骤（含 Cookie 导入、代理池、Clash Verge 脚本、自建同步、控电脑与 MCP）见 **[官网教程](https://diehao.ldjx7.qzz.io/guide)**。
-
-## 支持平台
-
-| 平台 | 说明 |
-| --- | --- |
-| **Muse · Meta** | 独立隔离、原生协议直连、富媒体回传、额度与邮箱同步 |
-| **Hark** | 独立隔离、原生协议直连、浏览器 OAuth 登录、每日/每月额度同步 |
-| **Cue · Manus** | 原生流式协议、多角色（官方 Agent 同步 + 自定义角色不串聊）、积分同步 |
-| **小豆 · 豆包** | 纯协议直连（手机号验证码 / 扫码 / Cookie） |
-| **ChatGPT · Dot** | 官方 OAuth 登录、原生通道、5 小时 / 周限额与 Credits 同步 |
-| **Gemini · Google** | 支持 Cookie 导入接入 |
-| **自定义站点 / API / CLI** | 内置 ChatGPT、Claude、Gemini、DeepSeek、Kimi、Grok 预设，也支持任意 AI 网站与 OpenAI 兼容 API |
-
-## 核心功能
-
-- **多账号隔离 & 实时额度**：系统原生隔离容器，升级保留登录态（`v0.8+` SQLite 本地存储）；紧凑展示剩余额度与重置时间（桌面端悬浮 2 秒展开详情），支持轻量聊天 ↔ 网页窗口一键切换。
-- **多 AI 群聊 & 媒体解析**：支持 **并行讨论 / 评审流 / A2A 接力 / 指挥官派活** 4 种模式与 `@渠道` 自动切号；支持大视频拖拽上传（500MB 分片）、PDF / Word / Excel 文本提取与内联预览、跨端视频一键下载（移动端直存系统相册）。
-- **创作工作台 / 无限画布（Pro）**：支持多参考图生视频、自定义视频时长（最高 30s+），也可在单聊/群聊中直接让 AI 生成并驱动画布工作流。
-- **一键群发（桌面 + 移动端）**：设置页独立「一键群发」Tab（移动端「我」页直达），自动隐藏未登录渠道，支持预置/自定义提示词向所选渠道全部已登录账号并发发送。
-- **四端代理池（内置 sing-box）**：macOS / Windows / iOS / Android 均支持订阅解析、按 Muse / Hark / Cue 等目标平台连通性直测与热连接真实 RTT、绕过系统 TUN、Resin 动态换 IP 与二级中转；桌面端兼容 Clash Verge 多端口。
-- **端到端加密同步**：支持局域网扫码直传（3 分钟失效）、可选 Cloudflare 加密中转、Docker / CF Workers 自建 WebSocket 实时同步、WebDAV 与 `.maam` 加密备份，完整同步 Meta 子域 Cookie（只增不删合并）。
-- **本地 MCP 服务 & 控电脑**：桌面端内置 `127.0.0.1` Bearer 鉴权 MCP 服务（不暴露 Cookie），外部 Agent 可查询/调用各登录账号及画布工作流；支持 10 项桌面工具、高危审批、`Cmd/Ctrl+Shift+Esc` 急停与手机远程控电脑。
-- **扩展 · 消息通道 · 跨端体验**：Chrome / Edge 侧栏伴侣扩展（自动热更新）、微信 iLink / QQ 机器人、Markdown 全局笔记本；四端暗色主题与 Liquid Glass 外观、免费翻译、Android 16KB 页对齐与 iOS 中文系统弹窗。
-
-## 界面预览
-
-<p align="center">
-  <img src="docs/screenshots/desktop-v05-overview.png" alt="桌面端主界面" width="90%" />
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/desktop-group-chat.png" alt="多 AI 群聊" width="49%" />
-  <img src="docs/screenshots/desktop-v05-proxy-pool.png" alt="内置路由器代理池" width="49%" />
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/android-muse-accounts.png" alt="移动端账号与额度" width="210" />
-  <img src="docs/screenshots/android-muse-chat.png" alt="移动端独立对话" width="210" />
-  <img src="docs/screenshots/desktop-v05-cue-roles.png" alt="Cue 多角色" width="380" />
-</p>
-
-## 下载与安装
-
-前往 [GitHub Releases](https://github.com/ldjx7/multi-agent-account-manager/releases) 下载（覆盖安装保留所有账号）：
-
-| 平台 | 文件 | 说明 |
-| --- | --- | --- |
-| macOS | `account-manager-macos-universal.dmg` | Apple Silicon & Intel（macOS 14+）；先拖进 `/Applications`，遇拦截执行 `xattr -rd com.apple.quarantine /Applications/叠号.app` |
-| Windows | `account-manager-windows-x64-setup.exe` | x64（Win 10 / 11）；遇 SmartScreen 点「更多信息 → 仍要运行」，Win10 精简版需装 WebView2 |
-| Android | `account-manager-android-universal-release.apk` | Android 7.0+（16KB 页对齐，兼容 Android 15/16）；允许未知来源安装，支持应用内校验更新 |
-| iOS | `account-manager-ios-unsigned.ipa` | iOS 17.0+ 未签名包（简体中文系统弹窗），需用 Sideloadly / SideStore / AltStore 自签 |
-| 浏览器扩展 | `account-manager-browser-extension.zip` | Chrome / Edge 开启开发者模式解压拖入 |
-
-> 自建实时同步镜像：`ghcr.io/ldjx7/diehao-sync-server:latest`（[`sync-server/`](sync-server)）｜[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ldjx7/multi-agent-account-manager/tree/main/sync-server-cf)
-
-## 本地开发
-
-环境：Node.js 22+、Rust 1.85+、Go 1.25+（移动端 sing-box）、Android SDK/NDK 26+（Android）、macOS + Xcode（iOS）。
-
-```bash
-npm ci
-npm run tauri -- dev
-npm run tauri -- build
-bash scripts/build-ios-ipa.sh
-cd sync-server && docker compose up -d
-cd sync-server-cf && npx wrangler deploy
+```
+周额 100% · 1月4日刷新  🎬 0        剩余词元 1B
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━（蓝色额度条，与百分比同步）
 ```
 
-## 参考与许可
+- **周额百分比**：读取账号真实额度（`quotaDetail.planUsedPercent` → 剩余百分比 = 100 - 已用；无则用 `quotaPercent`）。
+- **刷新日期**：来自额度里的重置时间，文案按参考图改为「刷新」（如 `1月4日刷新`）。
+- **视频图标**：恢复为原来的图标标签（`🎬 0` / `🎬 24h:N` / `🎬 剩x/y`），放在刷新日期后面。
+- **剩余词元**：从额度文案解析「剩余 X 亿个词元」，按参考图用 B 为单位（10 亿 = 1B，`formatTokenBillions`）；接口未返回时显示 `--`。
+  - 实测：账号「1」的额度文案含「已使用 0%（剩余 10 亿个词元）」→ 显示 `剩余词元 1B`；
+  - 另两个免费账号 Muse 接口只返回「已使用 0%」，没有词元数据 → 显示 `剩余词元 --`（不是没读取，是接口未返回；悬浮卡片可看完整额度文案）。
+- **额度条**：蓝色 `#2f6bff`（额度偏低转琥珀、已限额转红），宽度 = 剩余百分比，与文字同步；全宽、5px 高。
+- 文案用「周额」；空间不足时优先保证百分比、刷新日期、视频标签、剩余词元完整显示（字号 10.5px、间距 4px）。
 
-- 参考项目：[qybaihe/botark](https://github.com/qybaihe/botark)（原生协议思路）、[Resinat/Resin](https://github.com/Resinat/Resin)（粘性代理路由）。
-- 基于 [Apache-2.0](LICENSE) 开源，感谢 [LINUX DO](https://linux.do/) 社区。Releases 同时提供官方版与纯开源社区版（`account-manager-community-*`）；构建差异、网络请求清单及校验方式见 [PRIVACY.md](PRIVACY.md)。
+## 二、右键菜单置顶
+
+- 菜单宿主改为 `popover="manual"` 并在渲染后 `showPopover()`，进入浏览器 **top layer**，任何侧栏/工具栏/详情面板的 z-index 都盖不住。
+- 新增 `positionAccountContextMenu`：按菜单真实宽高在视口内收拢——右边放不下就左移，下面放不下就向上展开，菜单最大高度 `calc(100vh - 16px)` 可滚动。
+- 实测：右键账号行后菜单 `acc-ctx-menu` 完整显示在窗口内（bounds 280,261,295,380，窗口 2561 宽）。
+
+## 三、仓库迁移
+
+- 新仓库：https://github.com/123eee123456/MuseMax （源码已推送 main 分支）
+- `src/main.ts`：`PROJECT_GITHUB_URL` 与「我」页仓库文案 → 新仓库。
+- `src-tauri/src/updater.rs`：5 个更新源地址（latest.json / latest-community.json / GitHub API / releases 页）全部 → 新仓库。
+- 旧仓库 `123eee123456/multi-agent-account-manager` 同步发布 v0.11.3，让 0.11.2 客户端能自动升级到 0.11.3 并切换到新仓库。
+
+## 四、Android 瘦身
+
+- Rust 库构建时启用：`opt-level = "z"`、`lto = true`、`codegen-units = 1`、`panic = "abort"`、`strip = "symbols"`（通过环境变量 `CARGO_PROFILE_RELEASE_*` 传入，不写进 Cargo.toml）。
+- `libmulti_agent_account_manager_lib.so`：50.6 MB → 15.19 MB；`libdiehao_sing_box.so` 25.61 MB（已 `-s -w -trimpath`）。
+- APK：82,206,225 字节（0.11.2）→ **45,063,697 字节**（0.11.3，42.98 MB），减少约 45%。
+- 注意：不要把优化 profile 写进 Cargo.toml，Windows GNU 链接 cdylib 会报 `export ordinal too large`。
+
+## 五、构建产物（v0.11.3）
+
+| 端 | 文件 | 大小 | SHA-256 |
+| --- | --- | --- | --- |
+| Windows x64 | `MuseMax-v0.11.3-Windows安装包.exe`（GitHub 附件名 `community-windows-x64-setup.exe`） | 38.83 MB（40,711,564 字节） | `5897440573aafaf6e84b86c8f20ea68f96fc99e1730e343ff026fda9e6bbb415` |
+| Android arm64 | `MuseMax-v0.11.3-Android安装包.apk`（GitHub 附件名 `community-android-universal-release.apk`） | 42.98 MB（45,063,697 字节） | `efff8d81142b753f3f77471ce9c2ee01a9ab420f90c72969f5ec2c2d2511973d` |
+
+- Windows：轻量 NSIS 安装器，静默覆盖安装 `/S /D=D:\Diehao`，taskkill 旧进程、自动重启、删除旧叠号快捷方式。安装器需从简单路径运行。
+- Android：universal/release 仅 arm64-v8a；zipalign 16KB 对齐 + apksigner v2/v3 签名通过；`aapt2 dump badging`：package `com.ldjx.accountmanager`、versionCode 11003、versionName 0.11.3、application-label `MuseMax`。
+- 签名证书：`CN=Diehao Fork`，SHA-256 `8f3dd12705ca026b72a0b3fe4006d0bf0e087fe40a6743dee900bd660b8631d7`。
+
+## 六、验证记录（v0.11.3）
+
+| 检查 | 结果 |
+| --- | --- |
+| `tsc --noEmit` / `vite build` | 通过 |
+| Windows Rust release 编译（默认 profile） | 通过；exe VersionInfo：ProductName=MuseMax、FileVersion 0.11.3 |
+| 轻量 NSIS 编译 + 静默安装 `/S /D=D:\Diehao` | 通过（exit 0）；卸载项显示 MuseMax 0.11.3 / D:\Diehao |
+| 安装后启动 + 可访问性树/截图 | 通过：卡片显示「周额 100% · 1月7日刷新 🎬 0 剩余词元 --」「周额 100% · 1月4日刷新 🎬 0 剩余词元 1B」「周额 100% · 1月8日刷新 🎬 0 剩余词元 --」，蓝色额度条满格；右键菜单 bounds 在窗口内 |
+| Android Rust 交叉编译（体积优化环境变量）+ Gradle | 通过；.so 15.19MB；APK 42.91MB 未签名 |
+| APK 签名/对齐/badging | 通过；42.98MB；versionCode 11003 / versionName 0.11.3 / label MuseMax |
+| GitHub Release（新仓库） | v0.11.3-fork 已发布 Latest，4 个附件 uploaded；latest-community.json 在线 HTTP 200，version=0.11.3，size/sha256 一致 |
+| GitHub Release（旧仓库过渡） | v0.11.3-fork 已发布 Latest，4 个附件 uploaded；清单指向新仓库 |
+
+## 七、许可与声明
+
+沿用上游 Apache-2.0 与 muse-launcher 的 MIT 实现；本项目为个人二创，与上游作者及 muse.ai / Meta 无从属关系。
