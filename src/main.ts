@@ -4867,14 +4867,14 @@ function buildSidebarQuotaSummary(
   };
 }
 
-// 词元数量统一用「亿」展示（10 亿 = 1B）
-function formatTokenYi(v: number): string {
+// 词元数量统一用 B（billion）展示：10 亿 = 1B
+function formatTokenBillions(v: number): string {
   if (!Number.isFinite(v) || v < 0) return "--";
   const rounded = Math.round(v * 100) / 100;
-  return `${rounded}亿`;
+  return `${rounded}B`;
 }
 
-// 从额度文案里解析“剩余词元”（例如“已使用 0%（剩余 310 亿个词元）”→“310亿”）；
+// 从额度文案里解析“剩余词元”（例如“已使用 0%（剩余 310 亿个词元）”→“31B”）；
 // 没有词元数据时返回 "--"，不伪造数值。
 function resolveMuseRemainingTokensText(acc: AccountRecord): string {
   const d = acc.quotaDetail;
@@ -4883,15 +4883,15 @@ function resolveMuseRemainingTokensText(acc: AccountRecord): string {
   for (const raw of sources) {
     const s = tBackend(raw);
     let m = s.match(/剩余[^0-9]{0,8}([\d.,]+)\s*亿/);
-    if (m) return formatTokenYi(parseFloat(m[1].replace(/,/g, "")));
+    if (m) return formatTokenBillions(parseFloat(m[1].replace(/,/g, "")) / 10);
     m = s.match(/剩余[^0-9]{0,8}([\d.,]+)\s*万/);
-    if (m) return formatTokenYi(parseFloat(m[1].replace(/,/g, "")) / 10000);
+    if (m) return formatTokenBillions(parseFloat(m[1].replace(/,/g, "")) / 100000);
     m = s.match(/([\d.,]+)\s*(?:B|billion)\b/i);
-    if (m) return formatTokenYi(parseFloat(m[1].replace(/,/g, "")) * 10);
+    if (m) return formatTokenBillions(parseFloat(m[1].replace(/,/g, "")));
     m = s.match(/([\d.,]+)\s*(?:M|million)\b/i);
-    if (m) return formatTokenYi(parseFloat(m[1].replace(/,/g, "")) / 100);
+    if (m) return formatTokenBillions(parseFloat(m[1].replace(/,/g, "")) / 1000);
     m = s.match(/([\d,]{7,})\s*(?:个?词元|tokens?)/i);
-    if (m) return formatTokenYi(parseFloat(m[1].replace(/,/g, "")) / 1e8);
+    if (m) return formatTokenBillions(parseFloat(m[1].replace(/,/g, "")) / 1e9);
   }
   return "--";
 }
@@ -4919,14 +4919,9 @@ function renderSidebarQuotaStrip(acc: AccountRecord, summary: SidebarQuotaSummar
   const resetHtml = summary.resetText
     ? `<span class="wx-quota-reset">${escapeHtml(summary.resetText)}</span>`
     : "";
-  // Muse 账号卡片：第一行「周额度 · 刷新日期 / 视频状态 / 剩余词元」，额度条放最下面。
+  // Muse 账号卡片（按参考图）：第一行「周额 75% · 1月3日刷新  🎬 0  ……  剩余词元 4B」，蓝色额度条放最下面。
   if (acc.providerId === "muse") {
-    // 周额度：读取账号真实额度（已用百分比 wideText）+ 刷新日期
-    // 用紧凑百分比（如 0%）避免把刷新日期挤掉；额外额度信息在悬浮卡片里展示
-    const pctText = summary.narrowText || summary.wideText;
-    const weekParts = [t("周额度"), pctText].filter(Boolean).join(" ");
-    const weekLabel = summary.resetText ? `${weekParts} · ${summary.resetText}` : weekParts;
-    // 额度条按「剩余额度」显示：0% 已用时满格绿色，随已用百分比同步缩短
+    // 周额百分比：读取账号真实额度（剩余百分比 = 100 - 已用百分比），与额度条同步
     const usedPct =
       typeof acc.quotaDetail?.planUsedPercent === "number"
         ? Math.max(0, Math.min(100, acc.quotaDetail.planUsedPercent))
@@ -4937,6 +4932,9 @@ function renderSidebarQuotaStrip(acc: AccountRecord, summary: SidebarQuotaSummar
         : typeof acc.quotaPercent === "number"
           ? Math.max(0, Math.min(100, acc.quotaPercent))
           : summary.barPct;
+    const pctLabel = remainPct !== null ? `${Math.round(remainPct)}%` : summary.narrowText || summary.wideText;
+    // 刷新日期：沿用账号额度里的重置时间，文案按参考图用「刷新」
+    const resetLabel = summary.resetText.replace(/重置/g, "刷新");
     const museBarHtml =
       remainPct !== null
         ? `<span class="wx-quota-bar ${summary.tone}"><i style="width:${Math.max(0, Math.min(100, remainPct))}%"></i></span>`
@@ -4947,7 +4945,7 @@ function renderSidebarQuotaStrip(acc: AccountRecord, summary: SidebarQuotaSummar
     return `
       <div class="wx-quota-strip wx-quota-strip-rich ${summary.tone}" data-quota-hover-provider="${escapeHtml(acc.providerId)}" data-quota-hover-uuid="${escapeHtml(acc.uuid)}">
         <div class="wx-quota-line">
-          <span class="wx-quota-seg wx-quota-week" title="${escapeHtml(summary.title)}">${escapeHtml(weekLabel)}</span>
+          <span class="wx-quota-seg wx-quota-week" title="${escapeHtml(summary.title)}"><span class="wx-quota-week-label">${tHtml("周额")}</span> <span class="wx-quota-pct">${escapeHtml(pctLabel)}</span>${resetLabel ? `<span class="wx-quota-reset-inline"> · ${escapeHtml(resetLabel)}</span>` : ""}</span>
           ${videoTagHtml}
           <span class="wx-quota-seg wx-quota-token" title="${tHtml("剩余词元：来自额度文案，未返回时显示 --")}">${escapeHtml(tokenLabel)}</span>
         </div>

@@ -2390,6 +2390,7 @@ export const english: Record<string, string> = {
   "更多操作（右键同菜单）": "More actions (same as right-click menu)",
   "已置顶": "Pinned",
   "周额度": "Weekly quota",
+  "周额": "Weekly",
   "周额度 · {0}": "Weekly quota · {0}",
   "视频{0}": "Video: {0}",
   "剩余词元 {0}": "Tokens left {0}",
