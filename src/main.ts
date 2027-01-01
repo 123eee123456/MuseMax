@@ -25099,7 +25099,19 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const uuid = btn.dataset.openProfileUuid;
       if (!uuid) return;
       const targetPid = resolveElementProviderId(btn, provider.id);
-      void invoke<string>("open_account_profile_dir", { providerId: targetPid, uuid }).catch(() => {});
+      void invoke<string>("open_account_profile_dir", { providerId: targetPid, uuid })
+        .then((dir) => {
+          if (snapshot) {
+            snapshot = { ...snapshot, notice: `已打开账号存储目录：${dir}` };
+            rerenderPreservingScroll();
+          }
+        })
+        .catch((err) => {
+          if (snapshot) {
+            snapshot = { ...snapshot, notice: `打开目录失败：${String(err)}` };
+            rerenderPreservingScroll();
+          }
+        });
     });
   });
 

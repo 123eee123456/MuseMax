@@ -614,7 +614,18 @@ async fn open_account_profile_dir(
     .map_err(|e| format!("无法定位应用数据目录: {e}"))?;
   let dir = base.join("profiles").join(&uuid);
   std::fs::create_dir_all(&dir).map_err(|e| format!("创建账号存储目录失败: {e}"))?;
-  open::that(&dir).map_err(|e| format!("打开账号存储目录失败: {e}"))?;
+  #[cfg(windows)]
+  {
+    // 直接用 explorer.exe 打开目录，避免 ShellExecute 在前台/后台窗口上的不确定性
+    std::process::Command::new("explorer.exe")
+      .arg(&dir)
+      .spawn()
+      .map_err(|e| format!("打开账号存储目录失败: {e}"))?;
+  }
+  #[cfg(not(windows))]
+  {
+    open::that(&dir).map_err(|e| format!("打开账号存储目录失败: {e}"))?;
+  }
   Ok(dir.to_string_lossy().to_string())
 }
 
