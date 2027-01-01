@@ -4933,8 +4933,11 @@ function renderSidebarQuotaStrip(acc: AccountRecord, summary: SidebarQuotaSummar
           ? Math.max(0, Math.min(100, acc.quotaPercent))
           : summary.barPct;
     const pctLabel = remainPct !== null ? `${Math.round(remainPct)}%` : summary.narrowText || summary.wideText;
-    // 刷新日期：沿用账号额度里的重置时间，文案按参考图用「刷新」
-    const resetLabel = summary.resetText.replace(/重置/g, "刷新");
+    // 刷新日期：始终取周额度（planSubtext）的重置时间，文案按参考图用「刷新」。
+    // 注意：tone=extra（周额度用尽、正在用额外额度）时 summary.resetText 取的是 extraSubtext（如「从不过期」），
+    // 会被过滤成空串导致刷新时间消失，所以这里优先直接读 planSubtext。
+    const museReset = formatCompactSidebarReset(acc.quotaDetail?.planSubtext ?? null) || summary.resetText;
+    const resetLabel = museReset.replace(/重置/g, "刷新");
     const museBarHtml =
       remainPct !== null
         ? `<span class="wx-quota-bar ${summary.tone}"><i style="width:${Math.max(0, Math.min(100, remainPct))}%"></i></span>`
