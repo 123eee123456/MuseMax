@@ -8861,7 +8861,6 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
             const av = resolveAccountAvatarUrl(acc);
             return `<div class="wx-chat-avatar ${av ? "has-photo" : ""} ${isAlertSub || pageErrInfo.isProxyError ? "warn" : ""}">
             ${av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" data-avatar-fallback="${escapeHtml(computeAvatarText(acc))}" />` : `<span>${escapeHtml(computeAvatarText(acc))}</span>`}
-            <span class="wx-micro-badge">${renderProviderLogo(prov, "wx-micro-logo")}</span>
             ${unread > 0 ? renderUnreadBadgeHtml(unread) : renderPresencePip(presence)}
           </div>`;
           })()}
@@ -18612,7 +18611,6 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
             const av = resolveAccountAvatarUrl(acc);
             return `<div class="wx-chat-avatar ${av ? "has-photo" : ""} ${isAlertSub ? "warn" : ""}">
             ${av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" draggable="false" data-avatar-fallback="${escapeHtml(computeAvatarText(acc))}" />` : `<span>${escapeHtml(computeAvatarText(acc))}</span>`}
-            <span class="wx-micro-badge">${renderProviderLogo(prov, "wx-micro-logo")}</span>
             ${unread > 0 ? renderUnreadBadgeHtml(unread) : renderPresencePip(presence)}
           </div>`;
           })()}
