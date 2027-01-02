@@ -12,6 +12,7 @@ mod im_channel;
 #[cfg(desktop)]
 mod mcp_bridge;
 mod muse_login;
+mod muse_net;
 mod note_agent;
 mod observability;
 mod platform;
@@ -580,6 +581,21 @@ async fn prewarm_account(
     return Err("仅账号管理页可以预热账号".to_string());
   }
   mgr.prewarm_account(&app, &provider_id, &uuid).await
+}
+
+/// Muse 互联自动建链：主号生成官方邀请链接 → 各子号依次接受（真实 Muse Network 连接）。
+#[tauri::command]
+async fn muse_net_provision(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  hub_uuid: String,
+  worker_uuids: Vec<String>,
+) -> Result<serde_json::Value, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以发起 Muse 互联".to_string());
+  }
+  mgr.muse_net_provision(&app, &hub_uuid, worker_uuids).await
 }
 
 #[tauri::command]
@@ -4949,6 +4965,7 @@ pub fn run() {
       clear_cue_direct_chat,
       set_account_lightweight_chat,
       prewarm_account,
+      muse_net_provision,
       batch_set_lightweight_chat,
       open_account_profile_dir,
       send_direct_message,

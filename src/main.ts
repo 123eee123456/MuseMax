@@ -728,6 +728,9 @@ type ModalMode =
       mode: "local" | "muse";
       hub: AccountKey | null;
       workers: AccountKey[];
+      stage?: "form" | "consent" | "provisioning";
+      progressText?: string;
+      provisioned?: boolean;
       error?: string;
       saving?: boolean;
     }
@@ -4140,23 +4143,29 @@ function sortChatEntries<
 
 // 按账号列表当前排序（置顶优先 + desktopChatOrder / 手动顺序 / 新消息置前）取 Muse 已登录账号，
 // 用于「合并账号（联合工作组）」的主号下拉与子号勾选列表。
-function sortedMuseAccountsForMerge(state: ManagerSnapshot): AccountRecord[] {
-  const entries = state.accounts
-    .filter((a) => a.providerId === "muse" && a.authState === "authenticated")
-    .map((acc) => {
-      const id = `acc:${acc.providerId}:${acc.uuid}`;
-      const timeMs = acc.createdAtMs;
-      return {
-        id,
-        pinned: desktopPinnedIds.has(id),
-        orderRank: 1,
-        timeMs,
-        activityMs: Math.max(timeMs, chatLastTouchMs[id] ?? 0),
-        acc,
-      };
-    });
+// 通用：把任意账号子集按「账号列表当前排序」返回（置顶优先；手动顺序按 desktopChatOrder；
+// 新消息置前按最近活跃；没排过的保持原有相对顺序）。所有选择列表（创建群聊、批量管理、
+// Muse 互联中心、合并账号等）统一用它，界面顺序与侧边栏一致。
+function orderAccountsLikeList<T extends AccountRecord>(list: T[]): T[] {
+  const entries = list.map((acc) => {
+    const id = `acc:${acc.providerId}:${acc.uuid}`;
+    const timeMs = acc.createdAtMs;
+    return {
+      id,
+      pinned: desktopPinnedIds.has(id),
+      orderRank: 1,
+      timeMs,
+      activityMs: Math.max(timeMs, chatLastTouchMs[id] ?? 0),
+      acc,
+    };
+  });
   sortChatEntries(entries);
   return entries.map((e) => e.acc);
+}
+function sortedMuseAccountsForMerge(state: ManagerSnapshot): AccountRecord[] {
+  return orderAccountsLikeList(
+    state.accounts.filter((a) => a.providerId === "muse" && a.authState === "authenticated")
+  );
 }
 
 function applyChatOrderReorder(visibleIds: string[], reorderedVisible: string[]): void {
@@ -14591,9 +14600,9 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         ? gwApiKey
         : `${gwApiKey.slice(0, 10)}••••••${gwApiKey.slice(-4)}`
       : t("保存后自动生成");
-    const gwEligibleAccounts = state.accounts
-      .filter((a) => BRAIN_PROTOCOL_PROVIDERS.has(a.providerId) && a.authState !== "logged_out")
-      .sort((a, b) => a.alias.localeCompare(b.alias));
+    const gwEligibleAccounts = orderAccountsLikeList(
+      state.accounts.filter((a) => BRAIN_PROTOCOL_PROVIDERS.has(a.providerId) && a.authState !== "logged_out")
+    );
     const gwAccountMap = new Map(
       state.accounts.map((a) => [makeBrainKeyForAccount(a.providerId, a.uuid), a])
     );
@@ -15173,7 +15182,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const providerGroupsHtml = state.providers
       .filter((p) => p.enabled)
       .map((p) => {
-        const accs = state.accounts.filter((a) => {
+        const accs = orderAccountsLikeList(state.accounts).filter((a) => {
           if (a.providerId !== p.id) return false;
           if (isAccountGroupEligible(state, a)) return true;
           return Boolean(
@@ -15362,6 +15371,49 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const wModal = modal;
     const museAccounts = sortedMuseAccountsForMerge(state);
     const hubKey = wModal.hub;
+    const hubAcc = hubKey ? museAccounts.find((a) => a.uuid === hubKey.uuid) : undefined;
+    const hubName = localizeAccountAlias(hubAcc?.alias || "");
+    const workerNames = wModal.workers
+      .map((w) => museAccounts.find((a) => a.uuid === w.uuid))
+      .map((a) => (a ? localizeAccountAlias(a.alias) : ""))
+      .filter(Boolean);
+    // 阶段二：Muse 互联授权确认（对应 muse-launcher 的「确认 Muse 互联授权」）
+    if (wModal.stage === "consent") {
+      return `
+        <div class="inline-modal" data-modal-veil>
+          <div class="modal-card merge-workgroup-card merge-consent-card">
+            <div class="modal-title">${tHtml("确认 Muse 互联授权")}</div>
+            <div class="merge-consent-text">${tHtml(
+              "将为工作组「{0}」连接主号「{1}」与子号：{2}。Muse 互联可能为共享和执行规则写入长期「始终允许」权限；受托任务会在相应账号执行并消耗该账号额度，本地额度保护无法拦截。仅在你有权管理这些账号且接受此权限范围时继续。可在 Muse 互联设置中检查或撤销连接。",
+              t("联合工作组 · {0}", hubName || "Muse"),
+              hubName,
+              workerNames.join("、")
+            )}</div>
+            ${wModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(wModal.error))}</div>` : ""}
+            <div class="modal-footer">
+              <button id="modal-cancel-btn" class="btn" type="button" ${wModal.saving ? "disabled" : ""}>${tHtml("取消")}</button>
+              <button id="modal-confirm-btn" class="btn primary" type="button" ${wModal.saving ? "disabled" : ""}>${tHtml("继续并授权")}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    // 阶段三：正在自动配置 Muse 互联（主号生成邀请链接 → 子号逐个接受邀请）
+    if (wModal.stage === "provisioning") {
+      return `
+        <div class="inline-modal" data-modal-veil>
+          <div class="modal-card merge-workgroup-card merge-provisioning-card">
+            <div class="modal-title">${tHtml("正在自动配置 Muse 互联")}</div>
+            <div class="merge-provisioning-spinner" aria-hidden="true"></div>
+            <div class="merge-provisioning-text">${escapeHtml(wModal.progressText || t("正在主号「{0}」自动生成互联邀请链接…", hubName))}</div>
+            <div class="merge-provisioning-hint">${tHtml("每个子号会自动切回网页模式，在主号生成的官方邀请链接上点击「接受」。首次配置可能需要 1–3 分钟，期间请保持应用在前台并确保各账号网络/代理可用。")}</div>
+            <div class="modal-footer">
+              <button id="modal-cancel-btn" class="btn" type="button">${tHtml("取消")}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
     const modeHint =
       wModal.mode === "muse"
         ? t("由主号协调子号。创建时会继续确认 Muse 互联授权；执行任务可能使用对应账号的额度，本地额度保护不适用于互联任务。")
@@ -17016,7 +17068,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   }
   if (modal.kind === "muse-network") {
     const mNet = modal;
-    const museAccs = state.accounts.filter((a) => a.providerId === "muse");
+    const museAccs = orderAccountsLikeList(state.accounts.filter((a) => a.providerId === "muse"));
     const onlineMuseAccs = museAccs.filter((a) => a.authState === "authenticated");
     const selectableAccs = onlineMuseAccs.length > 0 ? onlineMuseAccs : museAccs;
     const accLabel = (uuid: string): string => {
@@ -17795,10 +17847,11 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const statusFilter = gm.statusFilter || "all";
     const enabledProviders = state.providers.filter((p) => p.enabled);
     const provMap = new Map(state.providers.map((p) => [p.id, p]));
-    const scopedAccounts =
+    const scopedAccounts = orderAccountsLikeList(
       provFilter === "all"
         ? state.accounts
-        : state.accounts.filter((a) => a.providerId === provFilter);
+        : state.accounts.filter((a) => a.providerId === provFilter)
+    );
     const stats = collectAccountGroupStats(scopedAccounts);
     const q = gm.search.trim().toLowerCase();
     const visibleAccounts = scopedAccounts.filter((a) => {
@@ -22064,7 +22117,7 @@ function renderSingleGroupMessageHtml(
   return `
     ${timeDividerHtml}
     <div class="group-msg assistant" data-msg-id="${escapeHtml(msg.id)}">
-      <button class="group-msg-avatar-btn" type="button" title="${meta?.isExternal ? t("点击编辑「{0}」配置", escapeHtml(senderDisplayName)) : t("点击切换到「{0}」原生会话页", escapeHtml(senderDisplayName))}" ${jumpAttrs}>
+      <button class="group-msg-avatar-btn" type="button" data-group-mention-name="${escapeHtml(senderDisplayName)}" title="${meta?.isExternal ? t("点击编辑「{0}」配置（右键 @ 他）", escapeHtml(senderDisplayName)) : t("点击切换到「{0}」原生会话页（右键 @ 他）", escapeHtml(senderDisplayName))}" ${jumpAttrs}>
         ${renderMemberAvatarNode(state, meta?.acc, senderDisplayName, "", meta?.ext?.kind, meta?.ext?.avatarUrl)}
       </button>
       <div class="group-msg-col">
@@ -25181,6 +25234,66 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       rerenderPreservingScroll();
       await openAccountSession(targetPid, uuid);
     });
+  });
+
+  // 群聊消息头像：右键（手机端长按）→ 在输入框里 @ 该成员
+  document.querySelectorAll<HTMLElement>("[data-group-mention-name]").forEach((btn) => {
+    let mentionTimer: number | null = null;
+    let longPressFired = false;
+    const insertMention = () => {
+      const name = btn.dataset.groupMentionName || "";
+      if (!name) return;
+      const input = document.querySelector<HTMLTextAreaElement>("#group-chat-input");
+      if (!input) return;
+      const activeGroup = resolveEffectiveActiveGroup(state);
+      const inserted = `@${name} `;
+      const val = input.value;
+      const start = input.selectionStart ?? val.length;
+      const end = input.selectionEnd ?? val.length;
+      const nextVal = val.slice(0, start) + inserted + val.slice(end);
+      input.value = nextVal;
+      if (activeGroup) groupDrafts[activeGroup.id] = nextVal;
+      const nextCursor = start + inserted.length;
+      try {
+        input.setSelectionRange(nextCursor, nextCursor);
+      } catch {}
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    };
+    btn.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      // 手机端长按会同时触发 contextmenu，避免重复插入
+      if (longPressFired) {
+        longPressFired = false;
+        return;
+      }
+      insertMention();
+    });
+    btn.addEventListener(
+      "touchstart",
+      (ev) => {
+        if (ev.touches.length !== 1) return;
+        mentionTimer = window.setTimeout(() => {
+          mentionTimer = null;
+          longPressFired = true;
+          window.setTimeout(() => {
+            longPressFired = false;
+          }, 600);
+          insertMention();
+        }, 450);
+      },
+      { passive: true }
+    );
+    const cancelLongPress = () => {
+      if (mentionTimer !== null) {
+        window.clearTimeout(mentionTimer);
+        mentionTimer = null;
+      }
+    };
+    btn.addEventListener("touchmove", cancelLongPress, { passive: true });
+    btn.addEventListener("touchend", cancelLongPress);
+    btn.addEventListener("touchcancel", cancelLongPress);
   });
 
   // 详情面板「存储隔离」→ 打开该账号独立的 WebView2 Profile 目录（Cookie / localStorage / IndexedDB 等）
@@ -36206,25 +36319,52 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         await setModal({ kind: "none" });
       }
     } else if (currentModal.kind === "merge-workgroup") {
-      if (currentModal.saving) return;
-      if (!currentModal.hub) {
-        currentModal.error = t("请选择主号（Hub）");
+      const wm = currentModal;
+      if (wm.saving) return;
+      if (!wm.hub || wm.workers.length === 0) {
+        wm.error = !wm.hub ? t("请选择主号（Hub）") : t("请至少勾选一个子号（Workers）");
         render();
         return;
       }
-      if (currentModal.workers.length === 0) {
-        currentModal.error = t("请至少勾选一个子号（Workers）");
-        render();
-        return;
+      const hubKey = wm.hub;
+      const hubAcc = snapshot?.accounts.find((a) => a.providerId === hubKey.providerId && a.uuid === hubKey.uuid);
+      const hubName = localizeAccountAlias(hubAcc?.alias || "Muse");
+      // Muse 互联：先弹授权确认，再真实建链（主号 peers.invites.create → 各子号 peers.invites.accept）
+      if (wm.mode === "muse" && !wm.provisioned) {
+        if (wm.stage !== "consent" && wm.stage !== "provisioning") {
+          wm.stage = "consent";
+          wm.error = undefined;
+          render();
+          return;
+        }
+        if (wm.stage === "consent") {
+          wm.saving = true;
+          wm.stage = "provisioning";
+          wm.error = undefined;
+          wm.progressText = t("正在主号「{0}」自动生成互联邀请链接…", hubName);
+          render();
+          try {
+            await invoke("muse_net_provision", {
+              hubUuid: wm.hub.uuid,
+              workerUuids: wm.workers.map((w) => w.uuid),
+            });
+            wm.provisioned = true;
+            wm.saving = false;
+            wm.stage = "form";
+            render();
+          } catch (err) {
+            wm.saving = false;
+            wm.stage = "form";
+            wm.error = t("Muse 互联配置失败：{0}", String(err));
+            render();
+            return;
+          }
+        }
       }
-      currentModal.error = undefined;
-      currentModal.saving = true;
+      wm.error = undefined;
+      wm.saving = true;
       render();
-      const hubKey = currentModal.hub;
-      const members: AccountKey[] = [hubKey, ...currentModal.workers];
-      const hubAcc = snapshot?.accounts.find(
-        (a) => a.providerId === hubKey.providerId && a.uuid === hubKey.uuid
-      );
+      const members: AccountKey[] = [hubKey, ...wm.workers];
       const name = t("联合工作组 · {0}", localizeAccountAlias(hubAcc?.alias || "Muse"));
       let saved = false;
       try {
@@ -36236,47 +36376,35 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           if (created) {
             await callCommand("update_group_workflow", {
               groupId: created.id,
-              workflowMode: currentModal.mode === "muse" ? "commander" : "a2a_relay",
+              workflowMode: wm.mode === "muse" ? "commander" : "a2a_relay",
               maxRelayHops: 2,
-              commander: currentModal.mode === "muse" ? hubKey : null,
+              commander: wm.mode === "muse" ? hubKey : null,
             });
-            if (currentModal.mode === "muse") {
-              // Muse 互联：子号切到轻量原生协议（不启网页视图、不占保活名额，由主号统一对话窗协调）
-              for (const w of currentModal.workers) {
-                const acc = snapshot?.accounts.find(
-                  (a) => a.providerId === w.providerId && a.uuid === w.uuid
-                );
-                if (acc && !acc.lightweightChat) {
-                  await callCommand(
-                    "set_account_lightweight_chat",
-                    { providerId: w.providerId, uuid: w.uuid, enabled: true },
-                    null
-                  ).catch(() => {});
-                }
-              }
-            }
           }
         }
       } catch (err) {
-        currentModal.error = String(err);
+        wm.error = String(err);
       } finally {
-        currentModal.saving = false;
-        if (modal === currentModal && !saved) {
+        wm.saving = false;
+        if (modal === wm && !saved) {
           render();
           document.querySelector("#modal-error-box")?.scrollIntoView({ block: "nearest" });
         }
       }
-      if (saved && modal === currentModal) {
+      if (saved && modal === wm) {
         await setModal({ kind: "none" });
         if (snapshot) {
           snapshot = {
             ...snapshot,
-            notice: t(
-              "联合工作组已创建：主号 {0} · 子号 {1} 个（{2}）",
-              localizeAccountAlias(hubAcc?.alias || ""),
-              String(currentModal.workers.length),
-              currentModal.mode === "muse" ? t("Muse 互联") : t("本地接力")
-            ),
+            notice:
+              wm.mode === "muse"
+                ? t("Muse 互联已建立并创建联合工作组：主号 {0} · 子号 {1} 个", localizeAccountAlias(hubAcc?.alias || ""), String(wm.workers.length))
+                : t(
+                    "联合工作组已创建：主号 {0} · 子号 {1} 个（{2}）",
+                    localizeAccountAlias(hubAcc?.alias || ""),
+                    String(wm.workers.length),
+                    t("本地接力")
+                  ),
           };
           render();
         }
@@ -36546,7 +36674,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     void openDashboardModal();
   });
   document.querySelector("#open-muse-network-btn")?.addEventListener("click", () => {
-    const museAccs = state.accounts.filter((a) => a.providerId === "muse");
+    const museAccs = orderAccountsLikeList(state.accounts.filter((a) => a.providerId === "muse"));
     const onlineMuse = museAccs.filter((a) => a.authState === "authenticated");
     const pool = onlineMuse.length > 0 ? onlineMuse : museAccs;
     const validIds = new Set(pool.map((a) => a.uuid));

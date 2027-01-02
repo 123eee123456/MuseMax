@@ -51,6 +51,7 @@
     "allow-clear-cue-direct-chat",
     "allow-set-account-lightweight-chat",
     "allow-prewarm-account",
+    "allow-muse-net-provision",
     "allow-batch-set-lightweight-chat",
     "allow-open-account-profile-dir",
     "allow-send-direct-message",

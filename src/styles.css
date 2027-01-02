@@ -21643,3 +21643,35 @@ html[data-theme="dark"] .pool-warn-hint {
   flex-direction: column;
   gap: 2px;
 }
+
+/* ===== 合并账号：Muse 互联授权确认与自动配置进度 ===== */
+.merge-consent-text {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--wx-text, #0f172a);
+  margin: 6px 0 12px;
+}
+.merge-provisioning-card {
+  text-align: left;
+}
+.merge-provisioning-spinner {
+  width: 26px;
+  height: 26px;
+  margin: 10px 0;
+  border-radius: 999px;
+  border: 3px solid rgba(47, 107, 255, 0.2);
+  border-top-color: #2f6bff;
+  animation: mergeSpin 0.9s linear infinite;
+}
+@keyframes mergeSpin { to { transform: rotate(360deg); } }
+.merge-provisioning-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wx-text, #0f172a);
+}
+.merge-provisioning-hint {
+  margin-top: 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--wx-text-muted, var(--text-muted));
+}

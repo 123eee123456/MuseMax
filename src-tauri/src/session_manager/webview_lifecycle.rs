@@ -3900,6 +3900,242 @@ impl SessionManager {
     }
   }
 
+  /// Muse 互联自动建链（Windows / macOS / Linux 桌面端）：
+  /// 主号账号网页视图内调用 `peers.invites.create` 生成官方邀请链接，
+  /// 再让每个子号的网页视图调用 `peers.invites.accept` 接受邀请，完成真实 Muse Network 连接。
+  /// RPC 逻辑移植自 muse-launcher（MIT）的 MuseNetworkPoolHelper。
+  #[cfg(desktop)]
+  pub async fn muse_net_provision(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    hub_uuid: &str,
+    worker_uuids: Vec<String>,
+  ) -> Result<serde_json::Value, String> {
+    let hub = normalize_uuid(hub_uuid).ok_or_else(|| "主号 UUID 无效".to_string())?;
+    let mut workers: Vec<String> = Vec::new();
+    for raw in worker_uuids {
+      let w = normalize_uuid(&raw).ok_or_else(|| "子号 UUID 无效".to_string())?;
+      if w != hub && !workers.contains(&w) {
+        workers.push(w);
+      }
+    }
+    if workers.is_empty() {
+      return Err("请至少选择一个子号".to_string());
+    }
+    self.muse_net_prepare(app, &hub).await?;
+    let hub_res = self
+      .muse_net_run_job(app, &hub, &crate::muse_net::hub_start_js(), 80)
+      .await
+      .map_err(|e| format!("主号生成邀请链接失败：{e}"))?;
+    let invite_url = hub_res
+      .get("url")
+      .and_then(|v| v.as_str())
+      .unwrap_or("")
+      .to_string();
+    let mut fragment = hub_res
+      .get("fragment")
+      .and_then(|v| v.as_str())
+      .unwrap_or("")
+      .to_string();
+    if fragment.is_empty() {
+      fragment = invite_url
+        .split_once('#')
+        .map(|(_, f)| f.to_string())
+        .unwrap_or_default();
+    }
+    if fragment.is_empty() {
+      return Err("主号没有返回 Muse 互联邀请链接".to_string());
+    }
+    let mut done: Vec<serde_json::Value> = Vec::new();
+    for w in &workers {
+      self
+        .muse_net_prepare(app, w)
+        .await
+        .map_err(|e| format!("子号准备失败：{e}"))?;
+      let js = crate::muse_net::worker_accept_js(&fragment);
+      match self.muse_net_run_job(app, w, &js, 80).await {
+        Ok(res) => done.push(serde_json::json!({
+          "uuid": w,
+          "hubMuseId": res.get("hubMuseId").cloned().unwrap_or(serde_json::Value::Null),
+          "workerMuseId": res.get("workerMuseId").cloned().unwrap_or(serde_json::Value::Null),
+          "relGenId": res.get("relGenId").cloned().unwrap_or(serde_json::Value::Null),
+        })),
+        Err(e) => return Err(format!("子号接受邀请失败：{e}")),
+      }
+    }
+    Ok(serde_json::json!({
+      "ok": true,
+      "hubUuid": hub,
+      "inviteUrl": invite_url,
+      "fragment": fragment,
+      "workers": done,
+    }))
+  }
+
+  /// 确保账号是网页隔离模式且后台预热视图已就绪（互联脚本需要在该账号的独立 Profile 页面里执行）。
+  #[cfg(desktop)]
+  async fn muse_net_prepare(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    uuid: &str,
+  ) -> Result<(), String> {
+    let key = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: uuid.to_string(),
+    };
+    let acc = {
+      let locked = self.inner.lock().await;
+      locked
+        .store
+        .accounts
+        .iter()
+        .find(|a| a.provider_id == key.provider_id && a.uuid == key.uuid)
+        .cloned()
+        .ok_or_else(|| format!("账号不存在（{uuid}）"))?
+    };
+    if acc.auth_state != AuthState::Authenticated {
+      return Err(format!("账号「{}」未登录 Muse", acc.alias));
+    }
+    if acc.lightweight_chat {
+      // 轻量模式没有网页视图；互联需要 Muse 页面里的传输通道，先切回网页模式
+      self
+        .set_account_lightweight_chat(app, "muse", &key.uuid, false)
+        .await?;
+    }
+    let need_prewarm = {
+      let locked = self.inner.lock().await;
+      !locked.warm_pool.contains_key(&key)
+    };
+    if need_prewarm {
+      let fresh = {
+        let locked = self.inner.lock().await;
+        locked
+          .store
+          .accounts
+          .iter()
+          .find(|a| a.provider_id == key.provider_id && a.uuid == key.uuid && !Self::uses_native_direct_stage(a))
+          .cloned()
+      };
+      let Some(fresh) = fresh else {
+        return Err(format!("账号「{}」当前不是网页模式", acc.alias));
+      };
+      let mgr = Arc::clone(self);
+      let app_c = app.clone();
+      let res = tokio::time::timeout(
+        std::time::Duration::from_secs(40),
+        mgr.prewarm_desktop_account_internal(&app_c, fresh, true, Some(1), true),
+      )
+      .await
+      .map_err(|_| format!("账号「{}」预热超时", acc.alias))?;
+      res.map_err(|e| format!("账号「{}」预热失败：{e}", acc.alias))?;
+    }
+    // 等视图进入 warm_pool（最多 25 秒）
+    for _ in 0..50 {
+      let has_label = self.account_webview_label(&key).await.is_some();
+      let ready = {
+        let locked = self.inner.lock().await;
+        locked
+          .warm_pool
+          .get(&key)
+          .map(|e| e.paint_ready)
+          .unwrap_or(false)
+      };
+      if has_label && ready {
+        return Ok(());
+      }
+      tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    Ok(())
+  }
+
+  /// 在账号网页视图里启动一段异步 JS（结果写入 `window.__museNetJob`），并轮询直到完成或超时。
+  #[cfg(desktop)]
+  async fn muse_net_run_job(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    uuid: &str,
+    start_js: &str,
+    timeout_secs: u64,
+  ) -> Result<serde_json::Value, String> {
+    use tauri::Manager;
+    let key = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: uuid.to_string(),
+    };
+    let label = self
+      .account_webview_label(&key)
+      .await
+      .ok_or_else(|| "账号网页视图尚未就绪".to_string())?;
+    let wv = app
+      .get_webview(&label)
+      .ok_or_else(|| "找不到账号网页视图".to_string())?;
+    // 先清掉上一次任务标记
+    let _ = Self::eval_json_callback_long(&wv, crate::muse_net::CLEAR_JOB_JS, 6).await;
+    let _ = Self::eval_json_callback_long(&wv, start_js, 10).await;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+    loop {
+      if tokio::time::Instant::now() >= deadline {
+        return Err("等待 Muse 互联响应超时，请检查该账号页面是否已加载完成以及网络/代理是否可用".to_string());
+      }
+      if let Some(raw) = Self::eval_json_callback_long(&wv, crate::muse_net::READ_JOB_JS, 8).await {
+        let job = match raw {
+          serde_json::Value::String(s) => serde_json::from_str::<serde_json::Value>(&s).ok(),
+          other => Some(other),
+        };
+        if let Some(job) = job {
+          if job.get("done").and_then(|b| b.as_bool()) == Some(true) {
+            if job.get("ok").and_then(|b| b.as_bool()) == Some(true) {
+              return Ok(job);
+            }
+            let code = job.get("error").and_then(|e| e.as_str()).unwrap_or("");
+            return Err(crate::muse_net::friendly_error(code));
+          }
+        }
+      }
+      tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+    }
+  }
+
+  /// 与 `eval_json_callback` 相同，但超时时间可定制（给长任务用）。
+  #[cfg(desktop)]
+  async fn eval_json_callback_long(
+    webview: &tauri::Webview,
+    js: &str,
+    timeout_secs: u64,
+  ) -> Option<serde_json::Value> {
+    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+    let tx_cell = Arc::new(std::sync::Mutex::new(Some(tx)));
+    let tx_inner = Arc::clone(&tx_cell);
+    webview
+      .eval_with_callback(js, move |raw| {
+        if let Some(sender) = tx_inner.lock().unwrap_or_else(|e| e.into_inner()).take() {
+          let _ = sender.send(raw);
+        }
+      })
+      .ok()?;
+    let raw = tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), rx)
+      .await
+      .ok()?
+      .ok()?;
+    if let Ok(inner_json) = serde_json::from_str::<String>(&raw) {
+      if let Ok(val) = serde_json::from_str::<serde_json::Value>(&inner_json) {
+        return Some(val);
+      }
+    }
+    serde_json::from_str::<serde_json::Value>(&raw).ok()
+  }
+
+  #[cfg(not(desktop))]
+  pub async fn muse_net_provision(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    hub_uuid: &str,
+    worker_uuids: Vec<String>,
+  ) -> Result<serde_json::Value, String> {
+    let _ = (app, hub_uuid, worker_uuids);
+    Err("Muse 互联自动建链目前仅支持桌面端（Windows / macOS / Linux）；手机端请使用「Muse 官方互联中心」手动确认邀请，或先用「本地接力」模式".to_string())
+  }
+
   #[cfg(desktop)]
   pub fn prewarm_next_cold_account(
     self: &Arc<Self>,

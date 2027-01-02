@@ -2423,4 +2423,10 @@ export const english: Record<string, string> = {
   "至少需要 2 个已登录的 Muse 账号才能合并": "At least 2 signed-in Muse accounts are required",
   "合并账号（联合工作组）": "Merge accounts (workgroup)",
   "联合工作组已创建：主号 {0} · 子号 {1} 个（{2}）": "Workgroup created: hub {0} · {1} workers ({2})",
+  "确认 Muse 互联授权": "Confirm Muse interconnect authorization",
+  "继续并授权": "Continue and authorize",
+  "正在自动配置 Muse 互联": "Configuring Muse interconnect automatically",
+  "正在主号「{0}」自动生成互联邀请链接…": "Generating interconnect invite link on hub \"{0}\"…",
+  "Muse 互联配置失败：{0}": "Muse interconnect setup failed: {0}",
+  "Muse 互联已建立并创建联合工作组：主号 {0} · 子号 {1} 个": "Muse interconnect established and workgroup created: hub {0} · {1} workers",
 } as const;
