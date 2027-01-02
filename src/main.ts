@@ -4138,6 +4138,27 @@ function sortChatEntries<
   });
 }
 
+// 按账号列表当前排序（置顶优先 + desktopChatOrder / 手动顺序 / 新消息置前）取 Muse 已登录账号，
+// 用于「合并账号（联合工作组）」的主号下拉与子号勾选列表。
+function sortedMuseAccountsForMerge(state: ManagerSnapshot): AccountRecord[] {
+  const entries = state.accounts
+    .filter((a) => a.providerId === "muse" && a.authState === "authenticated")
+    .map((acc) => {
+      const id = `acc:${acc.providerId}:${acc.uuid}`;
+      const timeMs = acc.createdAtMs;
+      return {
+        id,
+        pinned: desktopPinnedIds.has(id),
+        orderRank: 1,
+        timeMs,
+        activityMs: Math.max(timeMs, chatLastTouchMs[id] ?? 0),
+        acc,
+      };
+    });
+  sortChatEntries(entries);
+  return entries.map((e) => e.acc);
+}
+
 function applyChatOrderReorder(visibleIds: string[], reorderedVisible: string[]): void {
   if (visibleIds.length === 0 || visibleIds.length !== reorderedVisible.length) return;
   const visibleSet = new Set(reorderedVisible);
@@ -6675,24 +6696,6 @@ function getLotterySeenToken(lt: LotteryCurrentPayload | null): string {
   return rounds.map((e) => `${e.round.id}:${e.round.status}`).join("|");
 }
 
-function isLotteryUnread(): boolean {
-  const lt = welfareState.lottery;
-  const rounds = getLotteryRounds(lt);
-  if (rounds.length === 0) return false;
-  const shouldNotify = rounds.some(
-    (e) =>
-      e.round.status === "open" ||
-      (e.round.status === "drawn" && (e.joined || Boolean(e.myWin)))
-  );
-  if (!shouldNotify) return false;
-  const tok = getLotterySeenToken(lt);
-  try {
-    return localStorage.getItem(WELFARE_SEEN_LOTTERY_KEY) !== tok;
-  } catch {
-    return false;
-  }
-}
-
 function markLotterySeen(): void {
   const tok = getLotterySeenToken(welfareState.lottery);
   if (!tok) return;
@@ -6700,51 +6703,6 @@ function markLotterySeen(): void {
     localStorage.setItem(WELFARE_SEEN_LOTTERY_KEY, tok);
   } catch {
   }
-}
-
-function getSponsorsEntryDisplay(): { text: string; badge: string } | null {
-  const spItems = getActiveWelfareSponsors();
-  if (spItems.length === 0) return null;
-  const sp = welfareState.sponsors;
-  const rawText = (sp?.entryText || "").trim();
-  const forbidden =
-    !rawText ||
-    rawText === "福利" ||
-    rawText === "福利推荐" ||
-    rawText.includes("合作推荐") ||
-    rawText.includes("合作伙伴");
-  const text = forbidden ? t("赞助商") : rawText;
-  const badge = (sp?.entryBadge || "").trim() || (sp?.previewMode ? t("预览") : "");
-  return { text, badge };
-}
-
-function getWelfareEntryDisplay(): { text: string; badge: string; badgeKind: "live" | "win" | "accent" | "" } | null {
-  const hasRound = hasActiveLotteryRound();
-  const unclaimed = getUnclaimedWinsCount();
-  if (!hasRound && unclaimed <= 0) return null;
-
-  const lt = welfareState.lottery;
-  const rounds = getLotteryRounds(lt);
-  let badge = "";
-  let badgeKind: "live" | "win" | "accent" | "" = "";
-  if (unclaimed > 0) {
-    badge = unclaimed > 1 ? t("待领 {0}", unclaimed) : t("待领奖");
-    badgeKind = "win";
-  } else if (lt?.previewMode || rounds.some((e) => e.previewMode)) {
-    badge = t("预览");
-    badgeKind = "accent";
-  } else if (rounds.some((e) => e.round.status === "open" && !e.joined)) {
-    badge = t("抽奖中");
-    badgeKind = "live";
-  } else if (rounds.some((e) => e.round.status === "drawn" && e.joined) && isLotteryUnread()) {
-    badge = t("已开奖");
-    badgeKind = "accent";
-  }
-
-  if (hasRound) {
-    return { text: t("福利活动"), badge, badgeKind };
-  }
-  return { text: t("我的奖品"), badge, badgeKind };
 }
 
 function formatWelfareDateTime(ms: number | null | undefined): string {
@@ -7080,102 +7038,6 @@ async function openWelfareModal(preferredTab?: "lottery" | "wins", force = false
   }
 }
 
-function renderSponsorsTopbarChip(): string {
-  const entry = getSponsorsEntryDisplay();
-  if (!entry) return "";
-  const badgeHtml = entry.badge
-    ? `<span class="welfare-entry-badge accent">${escapeHtml(entry.badge)}</span>`
-    : "";
-  return `<button id="topbar-sponsors-btn" class="lg-topbar-chip sponsors-chip ${modal.kind === "sponsors" ? "active" : ""}" title="${escapeHtml(entry.text)}" type="button"><span>${escapeHtml(entry.text)}</span>${badgeHtml}</button>`;
-}
-
-function renderWelfareTopbarChip(): string {
-  const entry = getWelfareEntryDisplay();
-  if (!entry) return "";
-  const badgeHtml = entry.badge
-    ? `<span class="welfare-entry-badge ${entry.badgeKind}">${escapeHtml(entry.badge)}</span>`
-    : "";
-  return `<button id="topbar-welfare-btn" class="lg-topbar-chip welfare-chip ${modal.kind === "welfare" ? "active" : ""}" title="${escapeHtml(entry.text)}" type="button"><span>${escapeHtml(entry.text)}</span>${badgeHtml}</button>`;
-}
-
-function renderMobileWelfareEntry(): string {
-  const spEntry = getSponsorsEntryDisplay();
-  const wfEntry = getWelfareEntryDisplay();
-  const loggedIn = Boolean(snapshot?.cloudAccount?.loggedIn);
-  const myWins = getMyWinsList();
-  const unclaimed = getUnclaimedWinsCount();
-  if (!spEntry && !wfEntry && !loggedIn) return "";
-
-  const sections: string[] = [];
-
-  if (spEntry) {
-    const spBadgeHtml = spEntry.badge
-      ? `<span class="welfare-entry-badge accent">${escapeHtml(spEntry.badge)}</span>`
-      : "";
-    sections.push(`
-      <div class="me-section-title">${tHtml("赞助商")}</div>
-      <div class="me-section">
-        <button id="mobile-sponsors-btn" class="me-cell" type="button">
-          <span class="me-cell-icon">★</span>
-          <span class="me-cell-main">
-            <span class="me-cell-label">${escapeHtml(spEntry.text)}</span>
-            <span class="me-cell-sub">${tHtml("第三方赞助展示，与叠号无从属或担保关系")}</span>
-          </span>
-          ${spBadgeHtml}
-          <span class="me-cell-arrow">›</span>
-        </button>
-      </div>
-    `);
-  }
-
-  const welfareCells: string[] = [];
-  if (wfEntry) {
-    const sub =
-      unclaimed > 0
-        ? t("你有 {0} 份奖品待领取查看", unclaimed)
-        : t("免费报名参与，服务端随机开奖");
-    const badgeHtml = wfEntry.badge
-      ? `<span class="welfare-entry-badge ${wfEntry.badgeKind}">${escapeHtml(wfEntry.badge)}</span>`
-      : "";
-    welfareCells.push(`
-      <button id="mobile-welfare-btn" class="me-cell" type="button">
-        <span class="me-cell-icon">🎁</span>
-        <span class="me-cell-main">
-          <span class="me-cell-label">${escapeHtml(wfEntry.text)}</span>
-          <span class="me-cell-sub">${escapeHtml(sub)}</span>
-        </span>
-        ${badgeHtml}
-        <span class="me-cell-arrow">›</span>
-      </button>
-    `);
-  }
-  if (loggedIn && (!wfEntry || wfEntry.text !== t("我的奖品"))) {
-    const winsBadge =
-      unclaimed > 0
-        ? `<span class="welfare-entry-badge win">${tHtml("待领 {0}", unclaimed)}</span>`
-        : myWins.length > 0
-          ? `<span class="me-cell-value">${myWins.length}</span>`
-          : "";
-    welfareCells.push(`
-      <button id="mobile-my-wins-btn" class="me-cell" type="button">
-        <span class="me-cell-icon">🏆</span>
-        <span class="me-cell-main">
-          <span class="me-cell-label">${tHtml("我的奖品 / 领奖中心")}</span>
-          <span class="me-cell-sub">${unclaimed > 0 ? tHtml("有新发放的奖品可立即领取") : tHtml("查看 Pro 天数、住宅 IP 与账号奖品")}</span>
-        </span>
-        ${winsBadge}
-        <span class="me-cell-arrow">›</span>
-      </button>
-    `);
-  }
-  if (welfareCells.length > 0) {
-    sections.push(`
-      <div class="me-section-title">${tHtml("福利活动")}</div>
-      <div class="me-section">${welfareCells.join("")}</div>
-    `);
-  }
-  return sections.join("");
-}
 
 function renderSponsorCardsHtml(
   items: SponsorItem[],
@@ -7894,9 +7756,6 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
           <button class="lg-topbar-chip ${desktopTab === "notes" ? "active" : ""}" data-desktop-tab="notes" type="button">${tHtml("笔记本")}</button>
           ${extTabsHtml}
           ${pluginsBridge ? `<button id="topbar-plugins-btn" class="lg-topbar-chip ${pluginsBridge.isPluginsModalOpen() ? "active" : ""}" title="${tHtml("AI 平台插件")}" type="button">🧩 ${tHtml("插件")}</button>` : ""}
-          <button id="topbar-thanks-btn" class="lg-topbar-chip thanks-chip ${modal.kind === "thanks" ? "active" : ""}" title="${tHtml("特别感谢 · 赞赏支持名单")}" type="button">♥ ${tHtml("特别感谢")}</button>
-          ${renderSponsorsTopbarChip()}
-          ${renderWelfareTopbarChip()}
           ${renderAnnouncementsTopbarBtn(false)}
           ${splitModeControlHtml}
         </div>
@@ -15501,9 +15360,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   }
   if (modal.kind === "merge-workgroup") {
     const wModal = modal;
-    const museAccounts = state.accounts.filter(
-      (a) => a.providerId === "muse" && a.authState === "authenticated"
-    );
+    const museAccounts = sortedMuseAccountsForMerge(state);
     const hubKey = wModal.hub;
     const modeHint =
       wModal.mode === "muse"
@@ -19329,8 +19186,6 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
               : ""
           }
         </div>
-
-        ${renderMobileWelfareEntry()}
 
         <div class="me-section-title">${tHtml("偏好与系统")}</div>
         <div class="me-section">
@@ -25254,9 +25109,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       ev.stopPropagation();
       ev.preventDefault();
       const hubUuid = btn.dataset.mergeHubUuid || "";
-      const museAuthed = (snapshot?.accounts ?? []).filter(
-        (a) => a.providerId === "muse" && a.authState === "authenticated"
-      );
+      const museAuthed = snapshot ? sortedMuseAccountsForMerge(snapshot) : [];
       if (museAuthed.length < 2) {
         if (snapshot) {
           snapshot = { ...snapshot, notice: t("至少需要 2 个已登录的 Muse 账号才能合并") };
