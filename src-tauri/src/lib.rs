@@ -619,9 +619,14 @@ async fn open_account_profile_dir(
       .spawn()
       .map_err(|e| format!("打开账号存储目录失败: {e}"))?;
   }
-  #[cfg(not(windows))]
+  #[cfg(all(not(windows), desktop))]
   {
     open::that(&dir).map_err(|e| format!("打开账号存储目录失败: {e}"))?;
+  }
+  #[cfg(all(not(windows), not(desktop)))]
+  {
+    let _ = &dir;
+    return Err("仅桌面端支持打开账号存储目录".to_string());
   }
   Ok(dir.to_string_lossy().to_string())
 }

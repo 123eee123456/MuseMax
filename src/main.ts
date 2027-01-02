@@ -724,6 +724,14 @@ type ModalMode =
       saving?: boolean;
     }
   | {
+      kind: "merge-workgroup";
+      mode: "local" | "muse";
+      hub: AccountKey | null;
+      workers: AccountKey[];
+      error?: string;
+      saving?: boolean;
+    }
+  | {
       kind: "group-knowledge";
       group: GroupChatRecord;
       tab: "context" | "skills" | "roles" | "templates" | "automation" | "adapters";
@@ -3293,6 +3301,8 @@ let viewMode: "provider" | "groups" = "provider";
 let mobileGroupListOpen = false;
 type MobileTab = "messages" | "contacts" | "me";
 let mobileTab: MobileTab = "messages";
+let mobileAccountDrawerOpen = false;
+let mobileDrawerQuery = "";
 let mobileQuickMenuOpen = false;
 let mobileContactQuery = "";
 let mobileMessagesQuery = "";
@@ -5034,6 +5044,12 @@ function renderAccountContextMenuHtml(state: ManagerSnapshot): string {
 
   items.push(item(`data-desktop-pin-id="${escapeHtml(pinId)}"`, pinned ? t("取消置顶") : t("置顶该账号")));
   items.push(item(`data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}"`, t("编辑名称 / 代理 / Cookie")));
+  if (acc.providerId === "muse") {
+    const museAuthedCount = state.accounts.filter((a) => a.providerId === "muse" && a.authState === "authenticated").length;
+    if (museAuthedCount >= 2) {
+      items.push(item(`data-merge-workgroup="1" data-merge-hub-uuid="${escapeHtml(acc.uuid)}"`, t("合并账号（联合工作组）")));
+    }
+  }
   if (canToggleLightweight) {
     items.push(
       item(
@@ -15484,6 +15500,64 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       </div>
     `;
   }
+  if (modal.kind === "merge-workgroup") {
+    const wModal = modal;
+    const museAccounts = state.accounts.filter(
+      (a) => a.providerId === "muse" && a.authState === "authenticated"
+    );
+    const hubKey = wModal.hub;
+    const modeHint =
+      wModal.mode === "muse"
+        ? t("由主号协调子号。创建时会继续确认 Muse 互联授权；执行任务可能使用对应账号的额度，本地额度保护不适用于互联任务。")
+        : t("由本机把主号与子号串成接力：主号先答，子号按顺序接力补充，全程使用本机工作流引擎。");
+    const workerChecked = (acc: AccountRecord) =>
+      wModal.workers.some((w) => w.providerId === acc.providerId && w.uuid === acc.uuid);
+    return `
+      <div class="inline-modal" data-modal-veil>
+        <div class="modal-card merge-workgroup-card">
+          <div class="modal-title">${tHtml("合并多个账号为统一对话窗")}</div>
+          <div class="merge-section-title">${tHtml("联合工作组")}</div>
+          <label class="merge-mode-row">
+            <input type="radio" name="merge-mode" data-merge-mode="local" ${wModal.mode === "local" ? "checked" : ""} />
+            <span>${tHtml("本地接力")}</span>
+          </label>
+          <label class="merge-mode-row">
+            <input type="radio" name="merge-mode" data-merge-mode="muse" ${wModal.mode === "muse" ? "checked" : ""} />
+            <span>Muse 互联</span>
+          </label>
+          <div class="merge-mode-hint">${escapeHtml(modeHint)}</div>
+          <div class="merge-field-label">${tHtml("主号 (Hub · 统一对话入口)")}</div>
+          <select id="merge-hub-select" class="modal-input">
+            ${museAccounts
+              .map(
+                (a) =>
+                  `<option value="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" ${hubKey && hubKey.uuid === a.uuid ? "selected" : ""}>${escapeHtml(localizeAccountAlias(a.alias))}</option>`
+              )
+              .join("")}
+          </select>
+          <div class="merge-field-label">${tHtml("子号 (Workers · 后台算力分身)")}</div>
+          <div class="merge-worker-list">
+            ${museAccounts
+              .filter((a) => !hubKey || hubKey.uuid !== a.uuid)
+              .map(
+                (a) => `
+              <label class="merge-worker-row">
+                <input type="checkbox" data-merge-worker="${escapeHtml(a.providerId)}|${escapeHtml(a.uuid)}" ${workerChecked(a) ? "checked" : ""} />
+                <span>${escapeHtml(localizeAccountAlias(a.alias))}</span>
+              </label>
+            `
+              )
+              .join("")}
+          </div>
+          ${wModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(wModal.error))}</div>` : ""}
+          <div class="modal-footer">
+            <button id="modal-cancel-btn" class="btn" type="button" ${wModal.saving ? "disabled" : ""}>${tHtml("取消")}</button>
+            <button id="modal-confirm-btn" class="btn primary" type="button" ${wModal.saving || !wModal.hub || wModal.workers.length === 0 ? "disabled" : ""}>${wModal.saving ? t("创建中...") : t("完成")}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
   if (modal.kind === "group-files") {
     const fModal = modal;
     const targetGroup = state.groupChats.find((g) => g.id === fModal.groupId);
@@ -18708,6 +18782,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header">
+      <button id="mobile-drawer-open-btn" class="ghost-icon-btn" data-open-mobile-account-drawer="1" type="button" title="${tHtml("账号抽屉")}" aria-label="${tHtml("账号抽屉")}">${MOBILE_DRAWER_HAMBURGER_SVG}</button>
       <div class="mobile-im-title">MuseMax</div>
       <div class="mobile-im-header-actions">
         ${renderAnnouncementsTopbarBtn(true)}
@@ -18728,6 +18803,89 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     ${mobAccGroupBarHtml}
     ${conflictsHtml}
     <div class="mobile-im-scroll">${bodyHtml}</div>
+  `;
+}
+
+const MOBILE_DRAWER_HAMBURGER_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>`;
+
+function renderMobileAccountDrawerList(state: ManagerSnapshot): string {
+  const museAccounts = state.accounts.filter((a) => a.providerId === "muse");
+  const q = mobileDrawerQuery.trim().toLowerCase();
+  const filtered = museAccounts.filter((a) => {
+    if (!q) return true;
+    const email = resolveAccountEmail(a).toLowerCase();
+    return a.alias.toLowerCase().includes(q) || email.includes(q);
+  });
+  const cards = filtered
+    .map((acc) => {
+      const presence = resolveAccountPresence(state, acc);
+      const quotaState = resolveQuotaState(acc);
+      const summary = buildSidebarQuotaSummary(acc, presence, quotaState);
+      const usedPct =
+        typeof acc.quotaDetail?.planUsedPercent === "number"
+          ? Math.max(0, Math.min(100, acc.quotaDetail.planUsedPercent))
+          : null;
+      const remainPct =
+        usedPct !== null
+          ? 100 - usedPct
+          : typeof acc.quotaPercent === "number"
+            ? Math.max(0, Math.min(100, acc.quotaPercent))
+            : (summary?.barPct ?? null);
+      const museReset = formatCompactSidebarReset(acc.quotaDetail?.planSubtext ?? null) || summary?.resetText || "";
+      const resetLabel = museReset.replace(/重置/g, "刷新");
+      const pctLabel = remainPct !== null ? `${Math.round(remainPct)}%` : (summary?.narrowText || summary?.wideText || "");
+      const tokenText = resolveMuseRemainingTokensText(acc);
+      const authed = acc.authState === "authenticated";
+      const avatarHtml = acc.avatarUrl
+        ? `<img class="macc-avatar-img" src="${escapeHtml(acc.avatarUrl)}" alt="" draggable="false" />`
+        : `<span class="macc-avatar-initial">${escapeHtml(Array.from(localizeAccountAlias(acc.alias).trim() || "M")[0]?.toUpperCase() || "M")}</span>`;
+      return `
+        <div class="mobile-drawer-account" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}">
+          <div class="macc-avatar">${avatarHtml}</div>
+          <div class="macc-main">
+            <div class="macc-top">
+              <span class="macc-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
+              <button class="macc-more" data-drawer-menu-uuid="${escapeHtml(acc.uuid)}" data-provider-id="${escapeHtml(acc.providerId)}" type="button" aria-label="${tHtml("更多操作")}">⋯</button>
+            </div>
+            <div class="macc-status"><span class="macc-dot ${authed ? "on" : ""}"></span>${authed ? tHtml("已登录 · 独立环境") : tHtml("未登录 · 待登录")}</div>
+            <div class="macc-quota">
+              <span class="macc-quota-left"><b>${tHtml("周额")}</b> ${escapeHtml(pctLabel)}${resetLabel ? ` · ${escapeHtml(resetLabel)}` : ""}</span>
+              <span class="macc-quota-right">${tHtml("剩余词元 {0}", tokenText)}</span>
+            </div>
+            <div class="macc-bar ${remainPct !== null && remainPct <= 5 ? "is-low" : ""}"><i style="width:${Math.max(0, Math.min(100, remainPct ?? 0))}%"></i></div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+  return cards || `<div class="mobile-drawer-empty">${q ? t("无匹配账号") : t("暂无 Muse 账号，点击下方按钮添加")}</div>`;
+}
+
+function renderMobileAccountDrawer(state: ManagerSnapshot): string {
+  if (!mobileAccountDrawerOpen) return "";
+  const museCount = state.accounts.filter((a) => a.providerId === "muse").length;
+  return `
+    <div class="mobile-drawer-overlay" data-close-mobile-drawer="1"></div>
+    <aside class="mobile-account-drawer">
+      <div class="mobile-drawer-head">
+        <div class="mobile-drawer-title-wrap">
+          <div class="mobile-drawer-title">${tHtml("Muse 账号")}</div>
+          <div class="mobile-drawer-sub">${tHtml("{0} 个账号 · 相互隔离", String(museCount))}</div>
+        </div>
+        <button class="mobile-drawer-close" data-close-mobile-drawer="1" type="button" aria-label="${tHtml("关闭")}">✕</button>
+      </div>
+      <div class="mobile-drawer-search">
+        <span class="mobile-search-icon">${ICON_SEARCH}</span>
+        <input id="mobile-drawer-search-input" class="mobile-search-input" type="search" placeholder="${tHtml("搜索名称或标签")}" value="${escapeHtml(mobileDrawerQuery)}" />
+      </div>
+      <div class="mobile-drawer-list">${renderMobileAccountDrawerList(state)}</div>
+      <div class="mobile-drawer-actions">
+        <button class="mobile-drawer-add" data-quick-add-provider="muse" type="button"><span class="mobile-drawer-add-plus">+</span>${tHtml("添加 Muse 账号")}</button>
+        <button class="mobile-drawer-merge" data-open-merge-workgroup="1" type="button">${tHtml("合并账号")}</button>
+      </div>
+      <button class="mobile-drawer-settings" data-open-mobile-settings="1" type="button">⚙ <span>${tHtml("设置")}</span></button>
+      <div class="mobile-drawer-footer">${tHtml("各账号独立隔离存储 · 互不串数据")}</div>
+    </aside>
   `;
 }
 
@@ -19010,7 +19168,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${tHtml("我")}</div>
+      <div class="mobile-im-title">${tHtml("设置")}</div>
     </div>
     <div class="mobile-im-scroll">
       <div class="me-scroll-content">
@@ -22903,6 +23061,7 @@ function render(): void {
           </div>
           ${renderGroupRightStage(snapshot)}
           ${renderMobileQuickMenu(snapshot)}
+          ${renderMobileAccountDrawer(snapshot)}
           ${renderDesktopNoticeToast(snapshot)}
           ${renderDownloadToast()}
           ${renderModal(snapshot, provider)}
@@ -22934,7 +23093,7 @@ function render(): void {
             </button>
             <button class="mobile-nav-item ${mobileTab === "me" ? "active" : ""}" data-mobile-tab="me" type="button">
               <span class="mobile-nav-icon">${ICON_ME}${hasAppUpdate ? `<span class="update-dot" aria-hidden="true"></span>` : ""}</span>
-              <span class="mobile-nav-label">${tHtml("我")}</span>
+              <span class="mobile-nav-label">${tHtml("设置")}</span>
             </button>
           </nav>
           ${renderMobileQuickMenu(snapshot)}
@@ -25088,6 +25247,88 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (!uuid) return;
       const targetPid = resolveElementProviderId(row, provider.id);
       openAccountContextMenu(targetPid, uuid, ev.clientX, ev.clientY, row);
+    });
+  });
+
+  // 合并账号（联合工作组）：桌面右键菜单 / 手机抽屉「合并账号」共用
+  document.querySelectorAll<HTMLElement>("[data-merge-workgroup]").forEach((btn) => {
+    btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      const hubUuid = btn.dataset.mergeHubUuid || "";
+      const museAuthed = (snapshot?.accounts ?? []).filter(
+        (a) => a.providerId === "muse" && a.authState === "authenticated"
+      );
+      if (museAuthed.length < 2) {
+        if (snapshot) {
+          snapshot = { ...snapshot, notice: t("至少需要 2 个已登录的 Muse 账号才能合并") };
+          render();
+        }
+        return;
+      }
+      const preferred = museAuthed.find((a) => a.uuid === hubUuid) ?? museAuthed[0];
+      closeAccountContextMenu();
+      mobileAccountDrawerOpen = false;
+      await setModal({
+        kind: "merge-workgroup",
+        mode: "local",
+        hub: { providerId: preferred.providerId, uuid: preferred.uuid },
+        workers: [],
+      });
+    });
+  });
+
+  // 移动端：Muse 账号抽屉
+  document.querySelectorAll<HTMLElement>("[data-open-mobile-account-drawer]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      mobileAccountDrawerOpen = true;
+      rerenderPreservingScroll();
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-close-mobile-drawer]").forEach((el) => {
+    el.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (!mobileAccountDrawerOpen) return;
+      mobileAccountDrawerOpen = false;
+      rerenderPreservingScroll();
+    });
+  });
+  document.querySelector<HTMLInputElement>("#mobile-drawer-search-input")?.addEventListener("input", (ev) => {
+    mobileDrawerQuery = (ev.currentTarget as HTMLInputElement).value;
+    const listEl = document.querySelector<HTMLElement>(".mobile-drawer-list");
+    if (listEl && snapshot) {
+      listEl.innerHTML = renderMobileAccountDrawerList(snapshot);
+    }
+  });
+  document.querySelectorAll<HTMLElement>("[data-open-mobile-settings]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      mobileAccountDrawerOpen = false;
+      rerenderPreservingScroll();
+      void openSettingsModal();
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-drawer-menu-uuid]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      const uuid = btn.dataset.drawerMenuUuid;
+      if (!uuid) return;
+      const targetPid = resolveElementProviderId(btn, "muse");
+      const rect = btn.getBoundingClientRect();
+      openAccountContextMenu(targetPid, uuid, Math.min(rect.left, window.innerWidth - 230), rect.bottom + 4, btn);
+    });
+  });
+  document.querySelectorAll<HTMLElement>(".mobile-drawer-account").forEach((row) => {
+    row.addEventListener("click", async (ev) => {
+      if ((ev.target as HTMLElement | null)?.closest("[data-drawer-menu-uuid]")) return;
+      const uuid = row.dataset.switchUuid;
+      if (!uuid) return;
+      const targetPid = resolveElementProviderId(row, "muse");
+      mobileAccountDrawerOpen = false;
+      rerenderPreservingScroll();
+      await openAccountSession(targetPid, uuid);
     });
   });
 
@@ -35587,6 +35828,41 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#sync-close-x-btn")?.addEventListener("click", handleCloseModalClick);
   document.querySelector("#proxy-pool-close-x-btn")?.addEventListener("click", handleCloseModalClick);
 
+  if (modal.kind === "merge-workgroup") {
+    document.querySelectorAll<HTMLInputElement>("[data-merge-mode]").forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if (!radio.checked || modal.kind !== "merge-workgroup") return;
+        modal.mode = radio.dataset.mergeMode === "muse" ? "muse" : "local";
+        modal.error = undefined;
+        render();
+      });
+    });
+    document.querySelector<HTMLSelectElement>("#merge-hub-select")?.addEventListener("change", (ev) => {
+      if (modal.kind !== "merge-workgroup") return;
+      const raw = (ev.currentTarget as HTMLSelectElement).value;
+      const sep = raw.indexOf("|");
+      if (sep <= 0) return;
+      const hub = { providerId: raw.slice(0, sep) as ProviderId, uuid: raw.slice(sep + 1) };
+      modal.hub = hub;
+      modal.workers = modal.workers.filter((w) => !(w.providerId === hub.providerId && w.uuid === hub.uuid));
+      render();
+    });
+    document.querySelectorAll<HTMLInputElement>("[data-merge-worker]").forEach((box) => {
+      box.addEventListener("change", () => {
+        if (modal.kind !== "merge-workgroup") return;
+        const raw = box.dataset.mergeWorker || "";
+        const sep = raw.indexOf("|");
+        if (sep <= 0) return;
+        const key = { providerId: raw.slice(0, sep) as ProviderId, uuid: raw.slice(sep + 1) };
+        const idx = modal.workers.findIndex((w) => w.providerId === key.providerId && w.uuid === key.uuid);
+        if (box.checked && idx < 0) modal.workers.push(key);
+        if (!box.checked && idx >= 0) modal.workers.splice(idx, 1);
+        const confirmBtn = document.querySelector<HTMLButtonElement>("#modal-confirm-btn");
+        if (confirmBtn) confirmBtn.disabled = Boolean(modal.saving) || !modal.hub || modal.workers.length === 0;
+      });
+    });
+  }
+
   document.querySelector("#modal-confirm-btn")?.addEventListener("click", async () => {
     const currentModal = modal;
     if (currentModal.kind === "add" || currentModal.kind === "rename") {
@@ -36077,6 +36353,82 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       }
       if (saved && modal === currentModal) {
         await setModal({ kind: "none" });
+      }
+    } else if (currentModal.kind === "merge-workgroup") {
+      if (currentModal.saving) return;
+      if (!currentModal.hub) {
+        currentModal.error = t("请选择主号（Hub）");
+        render();
+        return;
+      }
+      if (currentModal.workers.length === 0) {
+        currentModal.error = t("请至少勾选一个子号（Workers）");
+        render();
+        return;
+      }
+      currentModal.error = undefined;
+      currentModal.saving = true;
+      render();
+      const hubKey = currentModal.hub;
+      const members: AccountKey[] = [hubKey, ...currentModal.workers];
+      const hubAcc = snapshot?.accounts.find(
+        (a) => a.providerId === hubKey.providerId && a.uuid === hubKey.uuid
+      );
+      const name = t("联合工作组 · {0}", localizeAccountAlias(hubAcc?.alias || "Muse"));
+      let saved = false;
+      try {
+        saved = await callCommand("create_group_chat", { name, members }, null);
+        if (saved && snapshot) {
+          const created = [...snapshot.groupChats]
+            .reverse()
+            .find((g) => g.name === name && g.members.length === members.length);
+          if (created) {
+            await callCommand("update_group_workflow", {
+              groupId: created.id,
+              workflowMode: currentModal.mode === "muse" ? "commander" : "a2a_relay",
+              maxRelayHops: 2,
+              commander: currentModal.mode === "muse" ? hubKey : null,
+            });
+            if (currentModal.mode === "muse") {
+              // Muse 互联：子号切到轻量原生协议（不启网页视图、不占保活名额，由主号统一对话窗协调）
+              for (const w of currentModal.workers) {
+                const acc = snapshot?.accounts.find(
+                  (a) => a.providerId === w.providerId && a.uuid === w.uuid
+                );
+                if (acc && !acc.lightweightChat) {
+                  await callCommand(
+                    "set_account_lightweight_chat",
+                    { providerId: w.providerId, uuid: w.uuid, enabled: true },
+                    null
+                  ).catch(() => {});
+                }
+              }
+            }
+          }
+        }
+      } catch (err) {
+        currentModal.error = String(err);
+      } finally {
+        currentModal.saving = false;
+        if (modal === currentModal && !saved) {
+          render();
+          document.querySelector("#modal-error-box")?.scrollIntoView({ block: "nearest" });
+        }
+      }
+      if (saved && modal === currentModal) {
+        await setModal({ kind: "none" });
+        if (snapshot) {
+          snapshot = {
+            ...snapshot,
+            notice: t(
+              "联合工作组已创建：主号 {0} · 子号 {1} 个（{2}）",
+              localizeAccountAlias(hubAcc?.alias || ""),
+              String(currentModal.workers.length),
+              currentModal.mode === "muse" ? t("Muse 互联") : t("本地接力")
+            ),
+          };
+          render();
+        }
       }
     } else if (currentModal.kind === "group-knowledge") {
       if (currentModal.saving) return;
